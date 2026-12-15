@@ -1,0 +1,104 @@
+# ========== General ==========
+[theme]
+
+# --- Base ---
+base = "light"
+
+# --- Colors ---
+primaryColor = "#2272b4"
+linkUnderline = false
+
+# --- Borders and shape ---
+baseRadius = "6px"
+buttonRadius = "6px"
+showWidgetBorder = true
+showSidebarBorder = true
+
+# --- Typography ---
+font = "'Stack Sans Text':https://fonts.googleapis.com/css2?family=Stack+Sans+Text:wght@200..700&display=swap, sans-serif"
+headingFont = "'Stack Sans Headline':https://fonts.googleapis.com/css2?family=Stack+Sans+Headline:wght@200..700&display=swap, sans-serif"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap, monospace"
+baseFontSize = 15
+baseFontWeight = 400
+codeFontSize = "0.875rem"
+headingFontSizes = ["44px", "32px", "24px", "20px", "16px", "14px"]
+headingFontWeights = [500, 500, 500, 500, 500, 500]
+
+# --- Palette ---
+redColor = "#FF3621"
+orangeColor = "#f49d12"
+yellowColor = "#ffc107"
+greenColor = "#00A972"
+blueColor = "#2272B4"
+violetColor = "#7C5CC4"
+grayColor = "#5A6F77"
+
+# ========== Light ==========
+[theme.light]
+
+# --- Colors ---
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#F0EFEE"
+textColor = "#1B3139"
+linkColor = "#12568d"
+codeTextColor = "#1B5162"
+codeBackgroundColor = "#f7f7f7"
+
+# --- Borders and shape ---
+borderColor = "#DAD6D2"
+
+# --- Dataframes ---
+dataframeBorderColor = "#DAD6D2"
+dataframeHeaderBackgroundColor = "#F0EFEE"
+
+# --- Charts ---
+chartCategoricalColors = ["#2272b4", "#ff725c", "#efb118", "#a463f2", "#3ca951", "#ff8ab7", "#6cc5b0", "#97bbf5"]
+chartSequentialColors = ["#F0F0F0", "#D9E2E9", "#C2D4E3", "#ABC6DC", "#94B8D5", "#7EAACF", "#679CC8", "#508EC1", "#3980BB", "#2272B4"]
+chartDivergingColors = ["#2272B4", "#508EC1", "#7EAACF", "#ABC6DC", "#D9E2E9", "#F2E2E0", "#F5C6BF", "#F8AA9E", "#FC8E7D", "#FF725C"]
+
+
+# ========== Light sidebar ==========
+[theme.light.sidebar]
+
+# --- Colors ---
+backgroundColor = "#F0EFEE"
+secondaryBackgroundColor = "#FFFFFF"
+codeBackgroundColor = "#FFFFFF"
+
+
+# ========== Dark ==========
+[theme.dark]
+
+# --- Colors ---
+primaryColor = "#4299e0"
+backgroundColor = "#11171c"
+secondaryBackgroundColor = "#1f272d"
+textColor = "#EEEDE9"
+linkColor = "#016bc1"
+codeTextColor = "#C4CCD6"
+codeBackgroundColor = "#1f272d"
+
+# --- Borders and shape ---
+borderColor = "#3b4954"
+
+# --- Dataframes ---
+dataframeBorderColor = "#3b4954"
+dataframeHeaderBackgroundColor = "#1f272d"
+
+# --- Palette ---
+blueColor = "#4299E0"
+grayColor = "#90A5B1"
+
+# --- Charts ---
+chartCategoricalColors = ["#9ecae9", "#fb8072", "#fdb462", "#c5b0d5", "#b3de69", "#ff8ab7", "#6cc5b0", "#97bbf5"]
+chartSequentialColors = ["#292929", "#363B3E", "#434D54", "#505F69", "#5D717E", "#6A8294", "#7794A9", "#84A6BE", "#91B8D4", "#9ECAE9"]
+chartDivergingColors = ["#9ECAE9", "#84A6BE", "#6A8294", "#505F69", "#363B3E", "#403331", "#6F4641", "#9E5952", "#CC6D62", "#FB8072"]
+
+
+# ========== Dark sidebar ==========
+[theme.dark.sidebar]
+
+# --- Colors ---
+backgroundColor = "#1f272d"
+secondaryBackgroundColor = "#28343d"
+codeBackgroundColor = "#07171B"

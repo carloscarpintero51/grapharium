@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "grapharium"
+version = "0.2.0"
+description = "Interactive Altair charts for Streamlit and Jupyter."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Carlos Carpintero" }]
+# Only what is needed to build the charts: Streamlit is NOT a dependency.
+dependencies = [
+    "altair>=6.0",
+    "pandas>=2.0",
+    # save_image / to_image: SVG, PNG and JPEG. 1.9 = the first one with Vega-Lite 6 (Altair 6)
+    "vl-convert-python>=1.9",
+]
+
+[project.optional-dependencies]
+# Machine learning charts (confusion matrix, ROC, ...)
+ml = ["scikit-learn>=1.3"]
+# Surface map (surface_map_chart): isobands (contourpy), clipping to the outline (shapely)
+# and IDW with the k nearest neighbors (scipy, only with `neighbors`)
+geo = ["contourpy>=1.2", "shapely>=2.0", "scipy>=1.10"]
+# Development: Streamlit gallery, notebooks and tests
+dev = [
+    "streamlit>=1.57",
+    "jupyterlab",
+    "pytest",
+    "grapharium[geo]",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/grapharium"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
