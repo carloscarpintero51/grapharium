@@ -45,6 +45,7 @@ def _jump_labels(spec: dict) -> list[float]:
     {"auto_scale_y": False, "color_floor": 0},
     {"show_value_axis": False, "show_grid": False},
     {"tooltip_fields": ["note"], "line_width": 3},
+    {"palette": "viridis", "reverse_palette": True, "zoom": True},
     {"width": 500, "height": 300, "title": "T", "x_title": "Date", "y_title": "Balance",
      "value_format": "$,.2f", "axis_format": "$.2s", "date_format": "%b %Y",
      "x_axis_format": "%b"},
@@ -137,8 +138,33 @@ def test_color_floor_lowers_the_color_domain():
     assert _layers(full, "rule")[0]["encoding"]["color"]["scale"] == {"domain": [60.0, 150.0]}
 
 
+def _line_scale(**kwargs) -> dict:
+    spec = gph.extremes_line_chart(DF, **KW, **kwargs).to_dict()
+    scales = [l["encoding"]["color"]["scale"] for l in spec["layer"]
+              if "field" in l["encoding"].get("color", {})]
+    assert len(scales) == 2 and scales[0] == scales[1]  # the line and the point under the cursor
+    return scales[0]
+
+
+def test_palette_colors_the_line():
+    assert _line_scale(palette="viridis")["scheme"] == "viridis"
+    picked = _line_scale(palette=["#ff0000", "#00ff00"], color_floor=0)
+    assert picked == {"domain": [60.0, 150.0], "range": ["#ff0000", "#00ff00"]}
+
+
+def test_palette_keeps_the_colors_of_the_extremes():
+    spec = gph.extremes_line_chart(DF, palette="viridis", **KW).to_dict()
+    assert _extreme_texts(spec) == {POSITIVE: [150.0], NEGATIVE: [60.0]}
+
+
+def test_reverse_palette_skips_the_start_at_the_high_end():
+    assert _line_scale(reverse_palette=True, color_floor=0.5) == {
+        "domain": [60.0, 240.0], "reverse": True}
+
+
 @pytest.mark.parametrize("kwargs", [{"color_floor": 1}, {"color_floor": -0.1},
-                                    {"max_labels": -1}])
+                                    {"max_labels": -1}, {"palette": "nope"},
+                                    {"palette": ["red"]}])
 def test_rejects_invalid_options(kwargs):
     with pytest.raises(ValueError):
         gph.extremes_line_chart(DF, **KW, **kwargs)

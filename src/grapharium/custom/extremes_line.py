@@ -14,6 +14,7 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Palette,
     ValueFormat,
     add_params,
     build_tooltip,
@@ -72,6 +73,8 @@ def extremes_line_chart(
     x_axis_format: str | None = None,
     auto_scale_y: bool = True,
     line_width: float = 2,
+    palette: Palette | None = None,
+    reverse_palette: bool = False,
     color_floor: float = 0.3,
     show_extremes: bool = True,
     max_labels: int | None = 0,
@@ -83,8 +86,8 @@ def extremes_line_chart(
     level, with the maximum and the minimum marked with their value.
 
     The color of the line comes from the theme's sequential palette (in Streamlit,
-    chartSequentialColors, which switches on its own between light and dark modes): the highest
-    stretches get the most intense tones. The maximum has a triangle pointing up (green) and the
+    chartSequentialColors, which switches on its own between light and dark modes) or from
+    `palette`: by default, the highest stretches get the most intense tones. The maximum has a triangle pointing up (green) and the
     minimum one pointing down (red), each one with its value. Hovering highlights the point of the
     closest x and the tooltip gives its value. For several series, line_chart.
 
@@ -139,9 +142,16 @@ def extremes_line_chart(
     auto_scale_y : the y axis fits the range of the data instead of starting at 0 (default: in a
         balance the variation matters). False = the axis includes 0.
     line_width : thickness of the line in px.
-    color_floor : share of the palette (0-1) skipped at the low end. The first tones of the
-        sequential palette are close to the background (almost white in light mode, almost black in
-        dark mode), so the lowest values would barely show. 0 = the whole palette.
+    palette : custom colors of the line instead of the theme's sequential palette: a Vega scheme
+        ("blues", "viridis"...) or a list of CSS colors from the lowest to the highest value.
+        Unlike the theme's, it looks the same in light and dark modes. None = the theme's palette.
+        The maximum and the minimum have their own colors (max_color, min_color).
+    reverse_palette : reverses the order of the colors.
+    color_floor : share of the palette (0-1) skipped at its start (the colors of the lowest values
+        or, with reverse_palette, of the highest ones). The first tones of the sequential palette
+        are close to the background (almost white in light mode, almost black in dark mode), so
+        those values would barely show. It also applies to `palette`: use 0 for the whole palette,
+        e.g. so the lowest value gets exactly the first color of a list.
     show_extremes : marks the maximum and the minimum with their triangle and their value. If they
         are repeated, the first time is marked; if they coincide (a flat or one-point series), only
         the maximum.
@@ -153,6 +163,7 @@ def extremes_line_chart(
     """
     high_color = theme.own_color(max_color, theme.POSITIVE, "max_color")
     low_color = theme.own_color(min_color, theme.NEGATIVE, "min_color")
+    colors = theme.palette_scale(palette, diverging=False, reverse=reverse_palette)
     if not 0 <= color_floor < 1:
         raise ValueError(f"extremes_line_chart: color_floor must be in [0, 1); "
                          f"got {color_floor!r}.")
@@ -205,9 +216,9 @@ def extremes_line_chart(
     )
 
     def ramp(field: str) -> alt.Color:
-        """Color by level with the theme's sequential palette (without range: in Streamlit its
-        theme picks it, also in dark mode)."""
-        return alt.Color(f"{field}:Q", scale=_color_scale(points[y], color_floor),
+        """Color by level with `palette` or the theme's sequential one (without range: in
+        Streamlit its theme picks it, also in dark mode)."""
+        return alt.Color(f"{field}:Q", scale=_color_scale(points[y], color_floor, colors),
                          legend=None)
 
     hover = hover_selection(_X)  # nearest: the x closest to the cursor
@@ -365,11 +376,13 @@ def _segments(data: pd.DataFrame, y: str) -> pd.DataFrame:
     return segments
 
 
-def _color_scale(values: pd.Series, color_floor: float) -> alt.Scale:
+def _color_scale(values: pd.Series, color_floor: float, colors: dict) -> alt.Scale:
     """
-    Color scale of the line. Without `range`, so Streamlit applies the sequential palette of its
-    theme (and the package's theme, in notebooks). With color_floor, the minimum of the domain goes
-    down so the lowest value falls at that height of the palette.
+    Color scale of the line, with the arguments of theme.palette_scale in `colors`. Without a
+    palette it has no `range`, so Streamlit applies the sequential palette of its theme (and the
+    package's theme, in notebooks). With color_floor, the minimum of the domain goes down so the
+    lowest value falls at that height of the palette; if it is reversed, its start is at the
+    highest value and the maximum goes up.
 
     Explicit domain, of all the values: if it came from the data of the layers, the point under the
     cursor (a layer filtered by the hover) would change it when passing over the maximum, and Vega
@@ -377,11 +390,15 @@ def _color_scale(values: pd.Series, color_floor: float) -> alt.Scale:
     """
     values = values.dropna()
     if values.empty:
-        return alt.Scale()
+        return alt.Scale(**colors)
     low, high = float(values.min()), float(values.max())
     if color_floor and high > low:
-        low -= (high - low) * color_floor / (1 - color_floor)
-    return alt.Scale(domain=[low, high])
+        skipped = (high - low) * color_floor / (1 - color_floor)
+        if colors.get("reverse"):
+            high += skipped
+        else:
+            low -= skipped
+    return alt.Scale(domain=[low, high], **colors)
 
 
 def _edge_align(index: object, order: pd.Index) -> dict:

@@ -65,6 +65,20 @@ with show_code():
         )
     )
 
+st.subheader("Custom colors")
+st.caption(
+    "palette changes the colors of the line, from its lowest to its highest level: a Vega "
+    "scheme or a list of colors. max_color and min_color change the markers."
+)
+with show_code():
+    st.altair_chart(
+        gph.extremes_line_chart(
+            jobs, x="month", y="net_jobs", value_format=",.0f", axis_format="~s",
+            palette=["#f2b134", "#7b3fa0"], color_floor=0, max_color="#7b3fa0",
+            min_color="#d98e04",
+        )
+    )
+
 st.subheader("Zoom and pan")
 st.caption("Scroll to zoom and drag to pan along the x axis; double-click to reset.")
 with show_code():
