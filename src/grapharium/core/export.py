@@ -20,12 +20,14 @@ a static image.
 """
 
 import copy
-from io import IOBase
+from io import BytesIO, IOBase
 from pathlib import Path
 from typing import Literal
 
 import altair as alt
+import numpy as np
 import vl_convert as vlc
+from PIL import Image
 
 from grapharium.core.theme import THEME_NAME
 
@@ -106,6 +108,26 @@ def _export_spec(
     return spec
 
 
+def _transparent_png(spec: dict, scale: float) -> bytes:
+    """
+    PNG without a background. vl-convert 1.x gets the alpha right but loses the color of the
+    translucent pixels (each channel is cut to the alpha: a light orange comes out gray), so
+    the color is recovered from the same image on black, where each channel is color * alpha.
+    Drop it when vl-convert 2 is required: test_transparent_png_keeps_the_colors covers it.
+    """
+    with Image.open(BytesIO(vlc.vegalite_to_png(spec, scale=scale))) as image:
+        dpi = image.info.get("dpi")
+        alpha = np.asarray(image.convert("RGBA"))[..., 3:]
+    on_black = vlc.vegalite_to_png({**spec, "background": "black"}, scale=scale)
+    with Image.open(BytesIO(on_black)) as image:
+        black = np.asarray(image.convert("RGB"))
+    rgb = np.minimum(np.rint(black * 255.0 / np.maximum(alpha, 1)), 255).astype("uint8")
+    buffer = BytesIO()
+    Image.fromarray(np.concatenate([rgb, alpha], axis=2)).save(
+        buffer, "PNG", **({"dpi": dpi} if dpi else {}))
+    return buffer.getvalue()
+
+
 def to_image(
     chart: alt.TopLevelMixin,
     format: ImageFormat | Literal["jpg"] = "png",
@@ -154,6 +176,8 @@ def to_image(
                         theme=theme)
     if fmt == "svg":
         return vlc.vegalite_to_svg(spec).encode("utf-8")
+    if fmt == "png" and spec["background"] == "transparent":
+        return _transparent_png(spec, scale)
     if fmt == "png":
         return vlc.vegalite_to_png(spec, scale=scale)
     return vlc.vegalite_to_jpeg(spec, scale=scale, quality=quality)

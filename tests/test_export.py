@@ -9,6 +9,7 @@ import re
 import altair as alt
 import pandas as pd
 import pytest
+from PIL import Image, ImageChops
 
 import grapharium as gph
 from grapharium.core.export import EXPORT_WIDTH, _export_spec
@@ -150,6 +151,21 @@ def test_background_and_theme():
     assert plain["background"] == "#000000"
     assert "range" not in plain.get("config", {})  # theme=False: the active theme (default)
     assert alt.theme.active == "default"  # exporting doesn't change the theme of the notebook
+
+
+@pytest.mark.parametrize("name", ["gantt", "line", "bubble_map"])
+def test_transparent_png_keeps_the_colors(name):
+    # Placed on white, the transparent image must look like the one exported on white
+    chart = CHARTS[name]()
+    image = Image.open(io.BytesIO(gph.to_image(chart, "png", background=None)))
+    white = Image.open(io.BytesIO(gph.to_image(chart, "png")))
+    white_dpi, white = white.info["dpi"], white.convert("RGB")
+    assert image.mode == "RGBA"
+    assert image.getpixel((0, 0))[3] == 0
+    assert image.info["dpi"] == pytest.approx(white_dpi, abs=0.1)
+    placed = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
+    difference = ImageChops.difference(placed.convert("RGB"), white)
+    assert max(high for _, high in difference.getextrema()) <= 3  # only rounding
 
 
 def test_save_image_writes_files(tmp_path):
