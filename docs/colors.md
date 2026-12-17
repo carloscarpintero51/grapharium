@@ -74,7 +74,7 @@ gph.line_chart(df, x="date", y="price", series="symbol",
 |---|---|
 | Categorical (series, slices, groups) | line, dual_axis, forecast, grouped_bar, stacked_bar, percent_stacked_bar, donut, treemap, packed_bubble, progress_bar, radar, dumbbell, bump, isotype, gantt, sankey, connection_map, cluster, prediction_error |
 | Depending on `color_scheme` | scatter, histogram, boxplot, bubble_map, point_map, heatmap, choropleth, surface_map, bipolar_bar |
-| Sequential | confusion_matrix |
+| Sequential | confusion_matrix, extremes_line |
 
 `dumbbell` also supports `diverging=True`: the series take the diverging palette (the first
 and the last one at the ends, the middle one in `NEUTRAL` gray, because the center of a
