@@ -86,9 +86,23 @@ _DAYS = "_gph_days"
 _PCT = "_gph_pct"  # progress percentage, already formatted
 _PCT_PX = "_gph_pct_px"  # its estimated width
 _NEXT = "_gph_next"  # start of the next task in the same sub-row (or empty)
+_FROM = "_gph_from"  # start of the period (time_unit) where the task starts
+_TO = "_gph_to"  # exclusive end of the period where it ends
 
 ProgressFormat = Literal[".0%", ".1%"]
 GridLines = Literal["both", "vertical", "horizontal"]
+TimeUnit = Literal["auto", "day", "week", "month", "quarter", "year"]
+
+# Each time_unit: pandas period, Vega unit and how many of them, and format of its label. Weeks
+# start on Sunday, like Vega's.
+_UNITS = {
+    "day": ("D", "day", 1, "%b %d"),
+    "week": ("W-SAT", "week", 1, "%b %d"),
+    "month": ("M", "month", 1, "%b %Y"),
+    "quarter": ("Q", "month", 3, "Q%q %Y"),
+    "year": ("Y", "year", 1, "%Y"),
+}
+_MIN_GRID_PX = 4  # periods narrower than this have no grid lines (they would be a gray block)
 
 
 def gantt_chart(
@@ -116,6 +130,7 @@ def gantt_chart(
     row_title: str | None = None,
     date_format: str = "%b %d, %Y",
     axis_format: str | None = None,
+    time_unit: TimeUnit = "auto",
     show_grid: bool = True,
     grid_lines: GridLines = "both",
     show_legend: bool = True,
@@ -191,7 +206,12 @@ def gantt_chart(
     date_format : format of the tooltip dates (d3-time-format).
     axis_format : format of the axis dates (e.g. "%b %d"). None = depending on the range: up to ~4
         months, one tick per week ("%b %d"); up to ~2 years, one per month ("%b %Y"); beyond that,
-        one per year ("%Y").
+        one per year ("%Y"). With `time_unit`, the format of its periods.
+    time_unit : periods of the date axis: "day", "week" (from Sunday), "month", "quarter" or
+        "year". The axis covers whole periods, with a grid line where each one starts and its name
+        centered between lines (the names that don't fit are skipped); the bars keep their exact
+        dates. "auto" = ticks on specific dates, depending on the range (see axis_format). With
+        `zoom`, only the periods whose start is in view have a name.
     show_grid : shows the grid. False hides all of it.
     grid_lines : which grid lines are visible (with show_grid=True): "both", "vertical" (one per
         tick of the date axis) or "horizontal" (the separators between rows).
@@ -235,6 +255,8 @@ def gantt_chart(
     if grid_lines not in ("both", "vertical", "horizontal"):
         raise ValueError(
             f"grid_lines must be 'both', 'vertical' or 'horizontal'; got {grid_lines!r}")
+    if time_unit != "auto" and time_unit not in _UNITS:
+        raise ValueError(f"time_unit must be 'auto' or one of {list(_UNITS)}; got {time_unit!r}")
     vertical_grid = show_grid and grid_lines != "horizontal"  # ticks of the date axis
     horizontal_grid = show_grid and grid_lines != "vertical"  # separators between rows
 
@@ -259,7 +281,7 @@ def gantt_chart(
     zoom_param = scale_selection(zoom, pan, encodings=["x"])
 
     x_axis = alt.Axis(orient="top", domain=False, ticks=False, labelPadding=8,
-                      **_time_ticks(data, axis_format), **grid_kwargs(vertical_grid))
+                      **_time_ticks(data, axis_format, time_unit), **grid_kwargs(vertical_grid))
     x = alt.X(f"{_START}:T", title=None, axis=x_axis)
     y = alt.Y(
         f"{_SLOT}:N", sort=slots, title=row_title,
@@ -437,6 +459,19 @@ def gantt_chart(
             ).encode(x=x, y=y, text=alt.value("Today"))
         )
 
+    # 9. Nothing visible: it stretches the date axis to whole periods. As a layer and not as a fixed
+    #    domain, so that it follows legend_zoom. Without stroke it doesn't catch the cursor.
+    if time_unit != "auto":
+        def whole_periods(chart: alt.Chart) -> alt.Chart:
+            return chart.mark_rule(strokeWidth=0, clip=clip).encode(
+                x=alt.X(f"{_FROM}:T", title=None, axis=x_axis), x2=f"{_TO}:T")
+
+        data[_FROM], data[_TO] = _period(data[_START], data[_LAST], time_unit)
+        layers.append(whole_periods(base))
+        if today_ts is not None:
+            today_df[_FROM], today_df[_TO] = _period(today_df[_START], today_df[_START], time_unit)
+            layers.append(whole_periods(alt.Chart(today_df)))
+
     chart_height = height if height is not None else alt.Step(row_height)
     return finalize(alt.layer(*layers), width=width, height=chart_height, title=title)
 
@@ -541,8 +576,28 @@ def _done_path(bar_px: str, done_px: str, bar_h: float, radius: float) -> str:
     return " + ".join(parts)
 
 
-def _time_ticks(data: pd.DataFrame, axis_format: str | None) -> dict:
-    """Format and ticks of the date axis according to the range of the tasks."""
+def _period(first: pd.Series, last: pd.Series, time_unit: str) -> tuple[pd.Series, pd.Series]:
+    """Start of the period of `first` and exclusive end of the period of `last`."""
+    freq = _UNITS[time_unit][0]
+    return first.dt.to_period(freq).dt.start_time, (last.dt.to_period(freq) + 1).dt.start_time
+
+
+def _time_ticks(data: pd.DataFrame, axis_format: str | None, time_unit: str) -> dict:
+    """Format and ticks of the date axis: by `time_unit` or according to the range of the tasks."""
+    if time_unit != "auto":
+        _, unit, step, label_format = _UNITS[time_unit]
+        start = "scale('x', datum.value)"
+        end = f"scale('x', timeOffset('{unit}', datum.value, {step}))"
+        return {
+            "format": axis_format or label_format,
+            "tickCount": {"interval": unit, "step": step},
+            # Centered in the visible part of its period. The last tick only closes the last
+            # period: without text (hiding it isn't enough, it would still take up margin)
+            "labelOffset": alt.ExprRef(f"(min(width, {end}) - {start}) / 2"),
+            "labelExpr": f"{start} >= width - 1 ? '' : datum.label",
+            "labelFlush": False, "labelBound": True,
+            "gridOpacity": alt.ExprRef(f"{end} - {start} < {_MIN_GRID_PX} ? 0 : 1"),
+        }
     if axis_format:
         return {"format": axis_format}
     if data.empty:
