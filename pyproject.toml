@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "grapharium"
-version = "0.2.0"
+version = "0.2.1"
 description = "Interactive Altair charts for Streamlit and Jupyter."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -15,6 +15,8 @@ dependencies = [
     "pandas>=2.0",
     # save_image / to_image: SVG, PNG and JPEG. 1.9 = the first one with Vega-Lite 6 (Altair 6)
     "vl-convert-python>=1.9",
+    # Transparent PNG: fixes the colors that vl-convert 1.x loses
+    "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
