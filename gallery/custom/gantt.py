@@ -76,6 +76,19 @@ with show_code():
         )
     )
 
+st.subheader("Axis by periods")
+st.caption(
+    "time_unit divides the date axis into whole periods (day, week, month, quarter or year) "
+    "instead of specific dates. The bars keep their exact dates."
+)
+with show_code():
+    st.altair_chart(
+        gph.gantt_chart(
+            plan, task="task", start="start", end="end", color="team",
+            progress="progress", time_unit="month", today="2027-01-08", legend_zoom=True,
+        )
+    )
+
 st.subheader("Custom colors")
 st.caption(
     "palette as a dict gives each group its own color, like a traffic light by status: "

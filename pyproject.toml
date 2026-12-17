@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "grapharium"
-version = "0.2.1"
+version = "0.3.0"
 description = "Interactive Altair charts for Streamlit and Jupyter."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -1,6 +1,7 @@
 """Smoke tests for gantt_chart."""
 
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -8,7 +9,7 @@ import pytest
 
 import grapharium as gph
 from grapharium.core.theme import NEGATIVE
-from grapharium.custom.gantt import _LAST, _NEXT, _SEP, _SLOT, _START, _P, _prepare
+from grapharium.custom.gantt import _LAST, _NEXT, _SEP, _SLOT, _START, _P, _period, _prepare
 
 DF = pd.DataFrame({
     "task": ["Research", "Design", "Build", "Test", "Launch"],
@@ -57,6 +58,8 @@ def _data(spec: dict, layer: dict) -> pd.DataFrame:
     {"tooltip_fields": ["note"], "row": "owner", "row_title": "Owner"},
     {"width": 600, "height": 300, "row_height": 28, "title": "Plan",
      "date_format": "%d %b", "axis_format": "%b %d"},
+    {"time_unit": "month", "color": "team", "legend_zoom": True, "today": "2026-04-18",
+     "zoom": True, "selection_name": "sel"},
     {"corner_radius": 0, "progress": "progress"},
     {"corner_radius": 99, "progress": "progress", "icon": "icon"},  # cap: pill
 ])
@@ -319,3 +322,65 @@ def test_default_corner_radius_is_a_pill():
 def test_negative_corner_radius_raises():
     with pytest.raises(ValueError, match="corner_radius"):
         gph.gantt_chart(DF, corner_radius=-1)
+
+
+def _axis_labels(**kwargs) -> list[str]:
+    """Texts of the date axis, as Vega draws them (without the ones it hides)."""
+    vlc = pytest.importorskip("vl_convert")
+    svg = vlc.vegalite_to_svg(gph.gantt_chart(DF, width=900, **kwargs).to_dict())
+    axis = next(g for g in re.findall(r'<g class="mark-text role-axis-label".*?</g>', svg, re.S)
+                if re.search(r">[^<]*\d[^<]*</text>", g))
+    texts = re.findall(r"<text([^>]*)>([^<]*)</text>", axis)
+    return [text for attrs, text in texts if text and 'opacity="0"' not in attrs]
+
+
+@pytest.mark.parametrize("time_unit, labels", [
+    ("month", ["Jan 2026", "Feb 2026"]),
+    ("quarter", ["Q1 2026"]),
+    ("year", ["2026"]),
+    # from the Sunday before the first task (Thursday, January 1)
+    ("week", ["Dec 28", "Jan 04", "Jan 11", "Jan 18", "Jan 25", "Feb 01"]),
+])
+def test_time_unit_names_every_period(time_unit, labels):
+    """Also the first one, although the tasks don't start on its first day."""
+    assert _axis_labels(time_unit=time_unit) == labels
+
+
+def test_time_unit_includes_the_period_of_today():
+    assert _axis_labels(time_unit="month", today="2026-04-18") == [
+        "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026"]
+
+
+def test_time_unit_uses_axis_format():
+    assert _axis_labels(time_unit="month", axis_format="%m/%y") == ["01/26", "02/26"]
+
+
+@pytest.mark.parametrize("time_unit, start, end", [
+    ("day", "2026-05-14", "2026-05-16"),
+    ("week", "2026-05-10", "2026-05-17"),
+    ("month", "2026-05-01", "2026-06-01"),
+    ("quarter", "2026-04-01", "2026-07-01"),
+    ("year", "2026-01-01", "2027-01-01"),
+])
+def test_period_covers_whole_units(time_unit, start, end):
+    first, last = _period(pd.Series(pd.to_datetime(["2026-05-14"])),
+                          pd.Series(pd.to_datetime(["2026-05-15"])), time_unit)
+    assert (first[0], last[0]) == (pd.Timestamp(start), pd.Timestamp(end))
+
+
+def test_time_unit_keeps_the_legend_filter_and_auto_adds_nothing():
+    auto = gph.gantt_chart(DF, color="team", legend_zoom=True).to_dict()
+    spec = gph.gantt_chart(DF, color="team", legend_zoom=True, time_unit="month").to_dict()
+    assert len(spec["layer"]) == len(auto["layer"]) + 1
+    assert spec["layer"][-1]["transform"] == [{"filter": {"param": "gph_gantt_legend"}}]
+    assert "_gph_from" not in json.dumps(auto)
+
+
+@pytest.mark.parametrize("df", [DF.iloc[0:0], DF.iloc[:1], DF.assign(start=pd.NaT)])
+def test_time_unit_robust_data(df):
+    assert gph.gantt_chart(df, time_unit="quarter", today="2026-01-10").to_dict()["layer"]
+
+
+def test_time_unit_rejects_bad_values():
+    with pytest.raises(ValueError, match="time_unit"):
+        gph.gantt_chart(DF, time_unit="decade")
