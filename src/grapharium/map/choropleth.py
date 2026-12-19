@@ -107,6 +107,9 @@ _NO_DATA = "No data"  # tooltip value of the regions without data
 _GRADIENT_WIDTH_SHARE = 0.35
 _GRADIENT_MIN, _GRADIENT_MAX = 100, 300
 _LEGEND_TITLE_SPACE = 36
+# Horizontal gradient: Vega only hides the numbers that overlap, so the ones that barely fit
+# ("$100,000" every 68 px) would touch. This hides the ones that leave a smaller gap (px).
+_SPACED_LABELS = {"labelOverlap": "greedy", "labelSeparation": 10}
 _RESERVED = ("type", "geometry")  # keys of a GeoJSON Feature
 
 # Internal columns (prefixed so they don't clash with the user's)
@@ -818,6 +821,8 @@ def _legend(
               else f"height - {_LEGEND_TITLE_SPACE}")
     kwargs["gradientLength"] = alt.expr(
         f"clamp({length}, {_GRADIENT_MIN}, {_GRADIENT_MAX})")
+    if horizontal:
+        kwargs.update(_SPACED_LABELS)
     return alt.Legend(**kwargs)
 
 

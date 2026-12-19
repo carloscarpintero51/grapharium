@@ -1,6 +1,7 @@
 """Smoke tests for choropleth_chart and its geometries (map/_geo.py)."""
 
 import json
+import re
 import warnings
 
 import numpy as np
@@ -206,6 +207,31 @@ def test_color_breaks_clamp_outside_values_and_diverging_mid():
     assert scale["domainMid"] == 0.5  # 0 is the limit between class 0 and class 1
     legend = _layer(spec, 1)["encoding"]["color"]["legend"]
     assert "−1.00 – 0.00" in legend["labelExpr"]
+
+
+@pytest.mark.parametrize("chart, scale, number_format, text_width", [
+    ("choropleth", 100_000, "$,.0f", 67),  # "$100,000" every 68 px
+    ("bubble_map", 1_000, ",.0f", 40),     # "1,000" every 45 px
+    ("point_map", 1_000, ",.0f", 40),
+])
+def test_gradient_legend_numbers_keep_a_gap(chart, scale, number_format, text_width):
+    # Vega hides the numbers that overlap, but the ones that barely fit were drawn touching
+    values = [0.47 * scale, 4.875 * scale]
+    df = pd.DataFrame({"region": ["Alpha", "Beta"], "value": values, "growth": values,
+                       "lon": [0.5, 1.5], "lat": [0.5, 0.5]})
+    options = ({"geography": SQUARES} if chart == "choropleth"
+               else {"color": "growth", "color_scheme": "sequential"})
+    spec = getattr(gph, f"{chart}_chart")(
+        df, legend_position="bottom", legend_format=number_format, width=900, **options).to_dict()
+    spec["config"]["legend"] = {"labelFontSize": 16}  # `text_width` is at this size
+
+    # The gradient has all its numbers in one group; the size legend, one group per bubble
+    groups = re.findall(r'role-legend-label"[^>]*>(.*?)</g>', vlc.vegalite_to_svg(spec), re.DOTALL)
+    labels = max((re.findall(r"<text[^>]*>", group) for group in groups), key=len)
+    centers = [float(re.search(r"translate\(([-\d.]+)", text)[1])
+               for text in labels if 'opacity="0"' not in text]
+    assert len(centers) >= 2
+    assert min(b - a for a, b in zip(centers, centers[1:])) - text_width >= 10
 
 
 def test_hidden_legend():
