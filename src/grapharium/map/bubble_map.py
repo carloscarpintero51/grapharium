@@ -54,6 +54,7 @@ from grapharium.map.choropleth import (
     _AGGREGATES,
     _CONTINENTS,
     _PROJECTIONS,
+    _SPACED_LABELS,
     Aggregate,
     ColorDomain,
     Continent,
@@ -1101,6 +1102,8 @@ def _color_legend(position: LegendPosition, number_format: str | None) -> alt.Le
     """Color legend (gradient), in the same position as the size one."""
     kwargs: dict = {"orient": position,
                     "direction": "vertical" if position == "right" else "horizontal"}
+    if position == "bottom":
+        kwargs.update(_SPACED_LABELS)
     if number_format:
         kwargs["format"] = number_format
     return alt.Legend(**kwargs)
