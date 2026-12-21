@@ -30,8 +30,9 @@ jupyter lab notebooks/           # notebooks (start with index.ipynb)
   screenshot if the drawing changes. The tests run on Linux for each pull request
   (`.github/workflows/tests.yml`).
 - Pull requests are merged with squash: one commit per change in `main`.
-- Releases: `version` is raised in `pyproject.toml` in a pull request and, once merged, that
-  commit is tagged `v<version>`.
+- Releases: `__version__` is raised in `src/grapharium/__init__.py` in a pull request and, once
+  merged, that commit is tagged `v<version>`. Pushing the tag publishes the version to PyPI
+  (`.github/workflows/publish.yml`); a published version can't be replaced.
 
 ## Structure
 

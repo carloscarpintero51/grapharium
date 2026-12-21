@@ -186,9 +186,9 @@ with st.grid(2):
 # --- How to start ----------------------------------------------------------------
 st.space()
 st.subheader("Get started", anchor=False)
-st.code(f'pip install "grapharium @ git+{REPO}.git"', language="bash", wrap_lines=True)
+st.code("pip install grapharium", language="bash")
 st.caption(
-    "Add the `[ml]` extra (`grapharium[ml] @ ...`) for the machine learning charts, "
+    "Add the `[ml]` extra (`grapharium[ml]`) for the machine learning charts, "
     "which use scikit-learn."
 )
 jupyter, streamlit_tab = st.tabs([":material/book: Jupyter", ":material/web: Streamlit"])
