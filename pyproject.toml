@@ -30,6 +30,7 @@ dependencies = [
 ]
 
 [project.urls]
+Gallery = "https://grapharium.streamlit.app"
 Repository = "https://github.com/carloscarpintero51/grapharium"
 Documentation = "https://github.com/carloscarpintero51/grapharium#readme"
 Issues = "https://github.com/carloscarpintero51/grapharium/issues"

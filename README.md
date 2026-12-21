@@ -1,10 +1,30 @@
-# grapharium
+<p align="center">
+  <a href="https://grapharium.streamlit.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/carloscarpintero51/grapharium/main/gallery/assets/logo_dark.svg">
+      <img src="https://raw.githubusercontent.com/carloscarpintero51/grapharium/main/gallery/assets/logo_light.svg" alt="grapharium" width="360">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://grapharium.streamlit.app"><img src="https://static.streamlit.io/badges/streamlit_badge_black_white.svg" alt="Open the gallery in Streamlit"></a>
+  <a href="https://pypi.org/project/grapharium/"><img src="https://img.shields.io/pypi/v/grapharium" alt="PyPI version"></a>
+  <a href="https://github.com/carloscarpintero51/grapharium/actions/workflows/tests.yml"><img src="https://github.com/carloscarpintero51/grapharium/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/carloscarpintero51/grapharium/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/grapharium" alt="License"></a>
+</p>
 
 A collection of interactive charts made with [Altair](https://altair-viz.github.io/),
 ready to use in **Streamlit** and **Jupyter**. They all share tooltips, hover, click
 selection (Streamlit events), responsive width and a common theme; zoom/pan are turned on
 with a parameter, and the value axis and its grid can be hidden (`show_value_axis`,
 `show_grid`).
+
+<p align="center">
+  <a href="https://grapharium.streamlit.app">
+    <img src="https://raw.githubusercontent.com/carloscarpintero51/grapharium/main/gallery/assets/cover.png" alt="Some of the charts in the grapharium gallery" width="100%">
+  </a>
+</p>
 
 ## Installation
 
@@ -110,6 +130,9 @@ The image is static: it shows the initial state of the chart (no tooltip, hover,
 zoom). The theme font is only used if it is installed on the system.
 
 ## Gallery
+
+Every chart has a page with real datasets, its variants, the code to copy and the
+selection event: **[grapharium.streamlit.app](https://grapharium.streamlit.app)**. To run it locally:
 
 ```bash
 streamlit run gallery/app.py
