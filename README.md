@@ -12,6 +12,7 @@
   <a href="https://pypi.org/project/grapharium/"><img src="https://img.shields.io/pypi/v/grapharium" alt="PyPI version"></a>
   <a href="https://github.com/carloscarpintero51/grapharium/actions/workflows/tests.yml"><img src="https://github.com/carloscarpintero51/grapharium/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <a href="https://github.com/carloscarpintero51/grapharium/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/grapharium" alt="License"></a>
+  <a href="https://ko-fi.com/carloscarpintero"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
 A collection of interactive charts made with [Altair](https://altair-viz.github.io/),
@@ -25,6 +26,10 @@ with a parameter, and the value axis and its grid can be hidden (`show_value_axi
     <img src="https://raw.githubusercontent.com/carloscarpintero51/grapharium/main/gallery/assets/cover.png" alt="Some of the charts in the grapharium gallery" width="100%">
   </a>
 </p>
+
+> **No code?** The [Grapharium Playground](https://grapharium-playground.streamlit.app/)
+> turns a spreadsheet into a chart in the browser: pick a chart, upload a CSV or Excel file
+> (or type the data), adjust it live and download the image.
 
 ## Installation
 
@@ -138,6 +143,9 @@ selection event: **[grapharium.streamlit.app](https://grapharium.streamlit.app)*
 streamlit run gallery/app.py
 ```
 
+To try the charts on your own data without writing code, use the
+**[Grapharium Playground](https://grapharium-playground.streamlit.app/)**.
+
 | Category | Chart | Function |
 | --------- | ------- | ------- |
 | Distribution | Stacked bar (vertical / horizontal), theme palette or your own | `stacked_bar_chart` |
@@ -206,6 +214,16 @@ The maps that come with `choropleth_chart`, `bubble_map_chart`, `connection_map_
 `point_map_chart` and `surface_map_chart` (`src/grapharium/map/data/`) come from
 [Natural Earth](https://www.naturalearthdata.com), in the public domain; they are
 regenerated with `python scripts/build_map_data.py`.
+
+## Support
+
+grapharium is free and maintained in spare time. If it is useful to you, you can support
+its development on Ko-fi:
+
+<a href="https://ko-fi.com/carloscarpintero"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support grapharium on Ko-fi"></a>
+
+Bug reports, chart ideas and pull requests help too: see
+[CONTRIBUTING.md](https://github.com/carloscarpintero51/grapharium/blob/main/CONTRIBUTING.md).
 
 ## License
 

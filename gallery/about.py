@@ -2,7 +2,8 @@
 About page of the gallery: why the package exists and what its users gain.
 
 Sections: tagline, motivation, comparison (one grapharium call against what it would take in
-plain Altair), what every chart brings without any setup, how to start and links. The two
+plain Altair), what every chart brings without any setup, how to start, the Playground (the same
+charts without code), how to support the project and links. The two
 snippets of the comparison are text that is both shown and run (`build_snippet`), so the code on
 screen is exactly the one that draws the chart; tests/test_gallery.py checks that both build a
 valid spec.
@@ -18,9 +19,9 @@ import streamlit as st
 from altair.datasets import data
 
 import grapharium as gph
-from catalog import TAGLINE
+from catalog import KOFI_URL, PLAYGROUND_URL, REPO_URL, ROOT, TAGLINE
 
-REPO = "https://github.com/carloscarpintero51/grapharium"
+ASSETS = ROOT / "assets"  # screenshot of the Playground
 
 # The same chart both ways. Short lines: each block goes in half a column.
 GPH_SNIPPET = """\
@@ -213,10 +214,34 @@ st.altair_chart(gph.line_chart(data.stocks(), x="date", y="price", series="symbo
         language="python",
     )
 
-# --- Links -----------------------------------------------------------------------
-# TODO(chore/funding): support button once the account exists
+# --- Without code ------------------------------------------------------------------
 st.space()
-with st.container(horizontal=True, gap="small"):
+st.subheader("No code? Use the Playground", anchor=False)
+st.markdown(
+    "The **Grapharium Playground** brings the same charts to anyone with a spreadsheet: "
+    "upload a CSV or Excel file (or type the data), pick a chart, adjust it live and "
+    "download the image. Nothing to install."
+)
+with st.container(border=True):
+    st.image(
+        ASSETS / "playground.png",
+        width="stretch",
+        link=PLAYGROUND_URL,
+        alt="The Playground: chart options on the left, a packed bubble chart and its data table",
+    )
+st.link_button("Open the Playground", PLAYGROUND_URL, icon=":material/touch_app:", type="primary")
+
+# --- Support -----------------------------------------------------------------------
+st.space()
+st.subheader("Support the project", anchor=False)
+st.markdown(
+    "Grapharium is free, open source and maintained in spare time. If it saves you time, "
+    "you can buy it a coffee on Ko-fi. Bug reports, chart ideas and pull requests help too."
+)
+
+# --- Links -----------------------------------------------------------------------
+with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+    st.link_button("Support on Ko-fi", KOFI_URL, icon=":material/favorite:")
+    st.link_button("Source on GitHub", REPO_URL, icon=":material/code:")
+    st.link_button("Request a chart", f"{REPO_URL}/issues", icon=":material/add_chart:")
     st.page_link("home.py", label="Browse the gallery", icon=":material/grid_view:")
-    st.link_button("Source on GitHub", REPO, icon=":material/code:")
-    st.link_button("Request a chart", f"{REPO}/issues", icon=":material/add_chart:")

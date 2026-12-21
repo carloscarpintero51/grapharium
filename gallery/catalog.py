@@ -17,6 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 ICONS = ROOT / "icons"
 TAGLINE = "Show your data in one line of code."  # tagline: home and about
+# External links of the menu, the home, the about page and the footer
+REPO_URL = "https://github.com/carloscarpintero51/grapharium"
+PLAYGROUND_URL = "https://grapharium-playground.streamlit.app/"  # the charts without code
+KOFI_URL = "https://ko-fi.com/carloscarpintero"  # support the project
 
 
 @dataclass(frozen=True)
