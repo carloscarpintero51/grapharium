@@ -9,3 +9,6 @@ dist/
 .streamlit/secrets.toml
 temp/
 notebooks/exports/
+# Personal instructions for Claude Code
+CLAUDE.md
+CLAUDE.local.md

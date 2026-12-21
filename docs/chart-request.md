@@ -1,8 +1,9 @@
 # Template to request a new chart
 
-Copy this template, fill it in and paste it in the chat along with the reference image. It
-only describes what is **specific** to the chart: the base contract (tooltip, hover,
-selection, width, colors, etc.) is already in `CLAUDE.md` and always applies.
+Copy this template, fill it in and paste it in a new issue along with the reference image.
+It only describes what is **specific** to the chart: the base contract (tooltip, hover,
+selection, width, colors, etc.) is already in [CONTRIBUTING.md](../CONTRIBUTING.md) and
+always applies.
 
 Sections that don't apply can be deleted; if you aren't sure about something, write "you
 decide" (don't leave it out: an omission is ambiguous, "you decide" isn't).

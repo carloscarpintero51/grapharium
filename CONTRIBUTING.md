@@ -1,14 +1,37 @@
-# grapharium
+# Contributing
 
-Personal collection of interactive charts made **only with Altair**, to use in Streamlit and
-in Jupyter notebooks. It is distributed as an installable package (`grapharium`).
+Thanks for your interest in grapharium. This guide covers the setup, the workflow and the
+conventions that every chart follows.
 
-## Language
+- **Bugs and small fixes**: open an issue or go straight to a pull request.
+- **New charts**: open an issue first with the
+  [chart request template](docs/chart-request.md), so the design is agreed before coding.
 
-**Everything in the repo is in English**: code, comments, docstrings, documentation,
-notebooks, visible text, commits and PRs. The only Spanish is data (country aliases in
-`map/data/` and `scripts/build_map_data.py`). `tests/test_language.py` fails if Spanish text
-appears anywhere else.
+Code, comments, docs and visible text are written in English. The country aliases in
+`src/grapharium/map/data/` and `scripts/build_map_data.py` are data and include other
+languages.
+
+## Commands
+
+```bash
+pip install -e ".[dev,ml]"       # install the package in editable mode ([dev] includes [geo])
+pytest                           # tests
+streamlit run gallery/app.py     # gallery
+jupyter lab notebooks/           # notebooks (start with index.ipynb)
+```
+
+## Workflow
+
+- Work in a branch, not on `main`: `feat/<chart>`, `fix/<something>`, `docs/<something>` or
+  `chore/<something>`.
+- Commit messages follow Conventional Commits (`feat: add violin chart`,
+  `fix: handle NaN in waterfall`).
+- Open a pull request against `main` that says what changes and how it was tested, with a
+  screenshot if the drawing changes. The tests run on Linux for each pull request
+  (`.github/workflows/tests.yml`).
+- Pull requests are merged with squash: one commit per change in `main`.
+- Releases: `version` is raised in `pyproject.toml` in a pull request and, once merged, that
+  commit is tagged `v<version>`.
 
 ## Structure
 
@@ -30,7 +53,7 @@ gallery/           # Streamlit app (streamlit run gallery/app.py); home + one pa
 notebooks/         # the same tests in Jupyter: <category>.ipynb (one per gallery section)
                    #   and index.ipynb (links, theme and image export)
 tests/             # smoke tests: each chart is built and validated with to_dict()
-docs/              # chart-request.md (template to request charts), workflow.md (git),
+docs/              # chart-request.md (template to request charts),
                    #   colors.md (theme, palette, color_scheme and semantic colors)
 scripts/           # build_map_data.py: regenerates the maps of map/data/
 ```
@@ -196,25 +219,3 @@ The icon of each chart also appears on its home card (`home.py`).
 
 Datasets: `altair.datasets` (`data.cars()`, `data.stocks()`, `data.seattle_weather()`,
 `data.iris()`...). For ML, scikit-learn datasets (`load_breast_cancer`, ...).
-
-## Commands
-
-```bash
-pip install -e ".[dev,ml]"       # install the package in editable mode ([dev] includes [geo])
-pytest                           # tests
-streamlit run gallery/app.py     # gallery
-jupyter lab notebooks/           # notebooks (start with index.ipynb)
-```
-
-## Workflow
-
-See `docs/workflow.md`. The author already knows the git/GitHub workflow well: no need to
-explain each command.
-
-- Never work directly on `main`: one branch per task (`feat/<chart>`, `fix/<something>`,
-  `docs/<something>`, `chore/<something>`).
-- Commit messages with Conventional Commits (`feat: add violin chart`).
-- Ask before pushing or opening a PR.
-- CI (`.github/workflows/tests.yml`) runs the tests on Linux for each PR.
-- Releases: raise `version` in `pyproject.toml` in a PR and, once merged, tag that commit
-  `v<version>`. Projects that install the package pin a tag.

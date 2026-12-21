@@ -1,7 +1,7 @@
 """
 Altair colors and theme shared by every chart.
 
-Source of truth: gallery/.streamlit/config.toml (the author's Streamlit theme). The
+Source of truth: gallery/.streamlit/config.toml (the gallery's Streamlit theme). The
 palettes here are a copy of the ones in that file; if you change one, change the other.
 
 - In Streamlit: st.altair_chart uses theme="streamlit" by default, which takes the palettes
