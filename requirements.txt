@@ -1,0 +1,3 @@
+# Dependencies of the gallery in Streamlit Community Cloud (local setup: CONTRIBUTING.md)
+-e .[ml,geo]
+streamlit>=1.57
