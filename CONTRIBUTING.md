@@ -7,6 +7,9 @@ conventions that every chart follows.
 - **New charts**: open an issue first with the
   [chart request template](docs/chart-request.md), so the design is agreed before coding.
 
+The project is maintained in spare time, so replies to issues and pull requests may take a
+while.
+
 Code, comments, docs and visible text are written in English. The country aliases in
 `src/grapharium/map/data/` and `scripts/build_map_data.py` are data and include other
 languages.
