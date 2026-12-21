@@ -7,6 +7,8 @@ name = "grapharium"
 version = "0.4.0"
 description = "Interactive Altair charts for Streamlit and Jupyter."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Carlos Carpintero" }]
 # Only what is needed to build the charts: Streamlit is NOT a dependency.

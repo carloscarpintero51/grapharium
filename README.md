@@ -160,10 +160,10 @@ streamlit run gallery/app.py
 
 ## Documentation
 
-- [CLAUDE.md](CLAUDE.md): conventions and base contract of the charts.
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, workflow, conventions and base contract of the
+  charts.
 - [docs/chart-request.md](docs/chart-request.md): template to request a new chart.
 - [docs/colors.md](docs/colors.md): theme, palettes and semantic colors.
-- [docs/workflow.md](docs/workflow.md): workflow with git and GitHub.
 
 ## Credits
 
@@ -173,10 +173,15 @@ Times: their colors were changed and several were edited; those that didn't exis
 were drawn in the same style.
 
 The [original code](https://github.com/ft-interactive/visual-vocabulary) is published under
-the [MIT](https://opensource.org/licenses/MIT) license, © The Financial Times Limited. This
-project is not affiliated with or endorsed by the Financial Times.
+the [MIT](https://opensource.org/licenses/MIT) license, © The Financial Times Limited (see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). This project is not affiliated with or
+endorsed by the Financial Times.
 
 The maps that come with `choropleth_chart`, `bubble_map_chart`, `connection_map_chart`,
 `point_map_chart` and `surface_map_chart` (`src/grapharium/map/data/`) come from
 [Natural Earth](https://www.naturalearthdata.com), in the public domain; they are
 regenerated with `python scripts/build_map_data.py`.
+
+## License
+
+[MIT](LICENSE) © Carlos Carpintero
