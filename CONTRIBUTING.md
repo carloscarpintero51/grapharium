@@ -7,6 +7,9 @@ conventions that every chart follows.
 - **New charts**: open an issue first with the
   [chart request template](docs/chart-request.md), so the design is agreed before coding.
 
+The project is maintained in spare time, so replies to issues and pull requests may take a
+while.
+
 Code, comments, docs and visible text are written in English. The country aliases in
 `src/grapharium/map/data/` and `scripts/build_map_data.py` are data and include other
 languages.
@@ -30,8 +33,9 @@ jupyter lab notebooks/           # notebooks (start with index.ipynb)
   screenshot if the drawing changes. The tests run on Linux for each pull request
   (`.github/workflows/tests.yml`).
 - Pull requests are merged with squash: one commit per change in `main`.
-- Releases: `version` is raised in `pyproject.toml` in a pull request and, once merged, that
-  commit is tagged `v<version>`.
+- Releases: `__version__` is raised in `src/grapharium/__init__.py` in a pull request and, once
+  merged, that commit is tagged `v<version>`. Pushing the tag publishes the version to PyPI
+  (`.github/workflows/publish.yml`); a published version can't be replaced.
 
 ## Structure
 

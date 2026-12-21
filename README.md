@@ -9,8 +9,10 @@ with a parameter, and the value axis and its grid can be hidden (`show_value_axi
 ## Installation
 
 ```bash
-# in another project
-pip install "grapharium @ git+https://github.com/carloscarpintero51/grapharium.git"
+pip install grapharium
+
+# with the optional extras
+pip install "grapharium[ml,geo]"
 
 # to develop this repo
 pip install -e ".[dev,ml]"
@@ -160,10 +162,10 @@ streamlit run gallery/app.py
 
 ## Documentation
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): setup, workflow, conventions and base contract of the
+- [CONTRIBUTING.md](https://github.com/carloscarpintero51/grapharium/blob/main/CONTRIBUTING.md): setup, workflow, conventions and base contract of the
   charts.
-- [docs/chart-request.md](docs/chart-request.md): template to request a new chart.
-- [docs/colors.md](docs/colors.md): theme, palettes and semantic colors.
+- [docs/chart-request.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/chart-request.md): template to request a new chart.
+- [docs/colors.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/colors.md): theme, palettes and semantic colors.
 
 ## Credits
 
@@ -174,7 +176,7 @@ were drawn in the same style.
 
 The [original code](https://github.com/ft-interactive/visual-vocabulary) is published under
 the [MIT](https://opensource.org/licenses/MIT) license, © The Financial Times Limited (see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). This project is not affiliated with or
+[THIRD_PARTY_NOTICES.md](https://github.com/carloscarpintero51/grapharium/blob/main/THIRD_PARTY_NOTICES.md)). This project is not affiliated with or
 endorsed by the Financial Times.
 
 The maps that come with `choropleth_chart`, `bubble_map_chart`, `connection_map_chart`,
@@ -184,4 +186,4 @@ regenerated with `python scripts/build_map_data.py`.
 
 ## License
 
-[MIT](LICENSE) © Carlos Carpintero
+[MIT](https://github.com/carloscarpintero51/grapharium/blob/main/LICENSE) © Carlos Carpintero

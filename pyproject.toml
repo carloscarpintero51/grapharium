@@ -4,13 +4,21 @@ build-backend = "hatchling.build"
 
 [project]
 name = "grapharium"
-version = "0.4.0"
+dynamic = ["version"]  # __version__ in src/grapharium/__init__.py
 description = "Interactive Altair charts for Streamlit and Jupyter."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Carlos Carpintero" }]
+keywords = ["altair", "charts", "data visualization", "jupyter", "streamlit", "vega-lite"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Jupyter",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
 # Only what is needed to build the charts: Streamlit is NOT a dependency.
 dependencies = [
     "altair>=6.0",
@@ -20,6 +28,11 @@ dependencies = [
     # Transparent PNG: fixes the colors that vl-convert 1.x loses
     "pillow>=10.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/carloscarpintero51/grapharium"
+Documentation = "https://github.com/carloscarpintero51/grapharium#readme"
+Issues = "https://github.com/carloscarpintero51/grapharium/issues"
 
 [project.optional-dependencies]
 # Machine learning charts (confusion matrix, ROC, ...)
@@ -34,6 +47,13 @@ dev = [
     "pytest",
     "grapharium[geo]",
 ]
+
+[tool.hatch.version]
+path = "src/grapharium/__init__.py"
+
+# Only the package goes to PyPI (plus README, LICENSE and pyproject.toml): no gallery or tests
+[tool.hatch.build.targets.sdist]
+only-include = ["src/grapharium"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/grapharium"]
