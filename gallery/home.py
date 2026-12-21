@@ -7,7 +7,7 @@ shows up here on its own, with its icon if it exists.
 
 import streamlit as st
 
-from catalog import SECTIONS, TAGLINE, load_catalog
+from catalog import PLAYGROUND_URL, SECTIONS, TAGLINE, load_catalog
 
 ICON_SIZE = 64  # px of the icon of each card (the SVGs are square)
 FILTERS = ("home_search", "home_sections")  # keys of the filters that are remembered
@@ -40,6 +40,15 @@ with st.container(horizontal=True, gap="small"):
     st.badge(f"{len(catalog)} charts", icon=":material/insert_chart:", color="primary")
     st.badge(f"{len(sections)} categories", icon=":material/category:", color="gray")
     st.badge("import grapharium as gph", icon=":material/code:", color="gray")
+
+st.space()
+# For whoever arrives without Python: the same charts, from a spreadsheet
+with st.container(border=True, horizontal=True, vertical_alignment="center", gap="medium"):
+    with st.container(gap="xxsmall"):
+        st.markdown(":material/touch_app: **No code? Try the Playground**")
+        st.caption("Upload a CSV or Excel file, pick a chart, adjust it live and download the image.")
+    st.link_button("Open the Playground", PLAYGROUND_URL, icon=":material/open_in_new:",
+                   icon_position="right", type="primary")
 
 st.space()
 query = st.text_input(
