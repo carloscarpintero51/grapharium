@@ -197,6 +197,8 @@ To try the charts on your own data without writing code, use the
   charts.
 - [docs/chart-request.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/chart-request.md): template to request a new chart.
 - [docs/colors.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/colors.md): theme, palettes and semantic colors.
+- [docs/theme.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/theme.md): theme options (background, grid style, hover,
+  reference line strokes, renderer).
 
 ## Credits
 

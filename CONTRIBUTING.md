@@ -58,7 +58,8 @@ notebooks/         # the same tests in Jupyter: <category>.ipynb (one per galler
                    #   and index.ipynb (links, theme and image export)
 tests/             # smoke tests: each chart is built and validated with to_dict()
 docs/              # chart-request.md (template to request charts),
-                   #   colors.md (theme, palette, color_scheme and semantic colors)
+                   #   colors.md (theme, palette, color_scheme and semantic colors),
+                   #   theme.md (background, grid style, hover, strokes, renderer)
 scripts/           # build_map_data.py: regenerates the maps of map/data/
 ```
 
