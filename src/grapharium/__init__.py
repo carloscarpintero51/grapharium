@@ -73,7 +73,7 @@ from grapharium.ranking import (
     radar_chart,
 )
 
-__version__ = "0.4.1"  # the version of the package: pyproject.toml reads it from here
+__version__ = "0.4.2"  # the version of the package: pyproject.toml reads it from here
 
 __all__ = [
     "RefLine", "bar_chart", "bipolar_bar_chart", "bubble_map_chart", "bump_chart", "boxplot_chart", "choropleth_chart", "cluster_chart", "confusion_matrix_chart", "connection_map_chart", "donut_chart", "dual_axis_chart", "forecast_chart",
