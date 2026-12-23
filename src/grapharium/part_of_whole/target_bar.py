@@ -43,7 +43,11 @@ _STATUS_LABELS = {
 }
 
 _TRACK_OPACITY = 0.25  # background bar (the target): dimmed over the app's background
-_BAR_SIZE = 0.5  # thickness of the value bar, as a fraction of the target's
+# Thickness of the background bar and the target mark, as a fraction of the band. Explicit in
+# both: without it the bar takes the theme's default (Streamlit's is 0.85) and the mark, which
+# needs a size, would stick out of it.
+_TRACK_SIZE = 0.85
+_BAR_SIZE = 0.5  # thickness of the value bar, as a fraction of the band
 _TICK_THICKNESS = 2  # thickness of the target mark (px)
 
 # Approximate text sizes, to reserve room for the labels (see _label_room)
@@ -258,14 +262,15 @@ def target_bar_chart(
         **encode(value_axis),
     )
     track_pos, track_neg = _rounded_ends(track, _TARGET, orientation, corner_radius,
-                                         color=theme.NEUTRAL)
+                                         color=theme.NEUTRAL,
+                                         **{size: {"band": _TRACK_SIZE}})
     # 2. Value bar: thinner, gray or in the color of the status
     bar = alt.Chart(data).encode(color=color, opacity=opacity, **encode(f"{_VALUE}:Q"))
     bar_pos, bar_neg = _rounded_ends(bar, _VALUE, orientation, corner_radius,
                                      **{size: {"band": _BAR_SIZE}})
-    # 3. Target mark: it crosses the full thickness of the background bar, above the value
+    # 3. Target mark: as thick as the background bar (it crosses it), above the value
     tick = alt.Chart(data).mark_tick(
-        color=theme.NEUTRAL, thickness=_TICK_THICKNESS, **{size: {"band": 1}},
+        color=theme.NEUTRAL, thickness=_TICK_THICKNESS, **{size: {"band": _TRACK_SIZE}},
     ).encode(
         opacity=opacity,
         **encode(value_axis if target_style == "line" else f"{_TARGET}:Q"),
