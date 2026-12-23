@@ -1,6 +1,7 @@
 # Colors and palettes
 
-How the colors of the charts are chosen, from the general to the specific.
+How the colors of the charts are chosen, from the general to the specific. The other theme
+options (background, grid style, hover...) are in [theme.md](theme.md).
 
 ## 1. The theme (all the charts)
 
