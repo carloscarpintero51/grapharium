@@ -6,6 +6,8 @@ conventions that every chart follows.
 - **Bugs and small fixes**: open an issue or go straight to a pull request.
 - **New charts**: open an issue first with the
   [chart request template](docs/chart-request.md), so the design is agreed before coding.
+- **New themes**: go straight to a pull request. A theme is a single file; the steps are in
+  [docs/themes.md](docs/themes.md#2-add-a-theme).
 
 The project is maintained in spare time, so replies to issues and pull requests may take a
 while.
@@ -60,8 +62,10 @@ notebooks/         # the same tests in Jupyter: <category>.ipynb (one per galler
 tests/             # smoke tests: each chart is built and validated with to_dict()
 docs/              # chart-request.md (template to request charts),
                    #   colors.md (theme, palette, color_scheme and semantic colors),
-                   #   theme.md (themes, background, grid style, hover, strokes, renderer)
-scripts/           # build_map_data.py: regenerates the maps of map/data/
+                   #   theme.md (themes, background, grid style, hover, strokes, renderer),
+                   #   themes.md (image of each theme and how to add one; images in themes/)
+scripts/           # build_map_data.py: regenerates the maps of map/data/;
+                   #   preview_theme.py: draws the image of a theme for docs/themes.md
 ```
 
 One chart = one file `src/grapharium/<category>/<name>.py` with a `<name>_chart` function,
