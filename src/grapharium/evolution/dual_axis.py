@@ -83,6 +83,7 @@ def dual_axis_chart(
     point_shape: PointShape = "circle",
     point_size: int = 30,
     corner_radius: float = 4,
+    category_gap: float | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
     show_legend: bool = True,
     legend_highlight: bool = True,
@@ -173,6 +174,10 @@ def dual_axis_chart(
     point_size : area of the markers in px² (30 ≈ 6 px in diameter).
     corner_radius : with y_mark="bar", radius in px of the corners at the end of the bars (Vega
         caps it at half the width of the bar). 0 = square corners.
+    category_gap : with y_mark="bar", gap between bars, as a fraction of the space of each
+        category: 0 = touching, 0.5 = as wide as the bar; it must be less than 1. None = 0.1 (in
+        Streamlit it looks like 0.25, because its theme narrows the bars; with a value, the gap
+        is the same everywhere).
     ref_lines : reference lines (list of core.RefLine or dicts with its fields). Horizontal: they
         go against the axis of their `series` (the `y` / `y2` column or its title) and take its
         color, e.g. RefLine("mean", series="temp_max") is the mean of that line on the right axis;
@@ -198,6 +203,7 @@ def dual_axis_chart(
         raise ValueError(f"dual_axis_chart: y_mark must be 'line' or 'bar'; got {y_mark!r}.")
     bars = y_mark == "bar"
     b.check_radius("dual_axis_chart", corner_radius)
+    _, size = b.gap_and_size("dual_axis_chart", category_gap, "vertical")
 
     # Name of each series (legend, tooltip): the title of the axis or the column
     left, right = y_title or y, y2_title or y2
@@ -224,7 +230,8 @@ def dual_axis_chart(
     continuous = x_kind in ("T", "Q") and not bars
     clip = continuous and (zoom or pan)  # with zoom/pan the marks leave the data area
     x_channel = ln.x_encoder(x_kind, order, title=x_title, show_grid=show_x_grid,
-                             axis_format=x_axis_format, clip=clip)
+                             axis_format=x_axis_format, clip=clip,
+                             gap=category_gap if bars else None)
 
     def y_channel(side: int):
         """Encoding of the y axis of one side (0 = left, 1 = right) for a field."""
@@ -302,7 +309,7 @@ def dual_axis_chart(
         own = [legend] if side == 0 else [scales]
         if side == 0 and bars:
             layers.append(add_params(
-                alt.Chart(rows).mark_bar(cornerRadiusEnd=corner_radius)
+                alt.Chart(rows).mark_bar(cornerRadiusEnd=corner_radius, **size)
                 .encode(x=x_enc, y=y_enc(_VALUE), color=color,
                         opacity=b.bar_opacity(hover, click, legend)),
                 *own,

@@ -56,6 +56,7 @@ def stacked_bar_chart(
     legend_zoom: bool = False,
     crosshair: bool = False,
     corner_radius: float = 4,
+    category_gap: float | None = None,
     orientation: Orientation = "vertical",
     palette: Palette | None = None,
     reverse_palette: bool = False,
@@ -131,6 +132,10 @@ def stacked_bar_chart(
     corner_radius : radius in px of the corners at the end of each stack away from 0 (only
         the segment at the end is rounded; Vega caps it at half the thickness of the bar).
         0 = square corners.
+    category_gap : gap between bars, as a fraction of the space of each category: 0 = touching,
+        0.5 = as wide as the bar; it must be less than 1. None = 0.2 (in Streamlit it looks
+        like 0.3, because its theme narrows the bars; with a value, the gap is the same
+        everywhere).
     orientation : "vertical" (bars going up) or "horizontal" (bars going right; better with
         long category labels or many categories).
     palette : custom colors for the series instead of the theme's categorical palette: a
@@ -144,6 +149,7 @@ def stacked_bar_chart(
         theme's).
     """
     b.check_radius("stacked_bar_chart", corner_radius)
+    gap, size = b.gap_and_size("stacked_bar_chart", category_gap, orientation)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     data, order, series_order = _prepare_segments(df, x, y, series, date_format)
     palette_kwargs = palette_scale(palette, diverging=False, reverse=reverse_palette,
@@ -166,7 +172,7 @@ def stacked_bar_chart(
         scale = b.label_scale(orientation,
                               high_px=b.label_px(shown, value_format, orientation))
 
-    category = b.category_encoding(x, order, x_title, orientation)
+    category = b.category_encoding(x, order, x_title, orientation, gap)
     legend_zoom = bool(legend_zoom and series and show_legend)
     hover, click, legend = b.selections(x, series, selection_name,
                                         legend_highlight and show_legend and not legend_zoom)
@@ -191,14 +197,14 @@ def stacked_bar_chart(
         layers = _zoom_layers(data, x, y, category, value, opacity, color, legend,
                               orientation, value_format,
                               show_segment_labels, show_labels, min_label_share,
-                              corner_radius)
+                              corner_radius, size)
     else:
         encoding = b.bar_encoding(orientation, category=category, value=value,
                                   value2=f"{b.Y1}:Q")
         encoding["opacity"] = opacity
         if color is not None:
             encoding["color"] = color
-        layers = b.segment_layers(data, encoding, legend, orientation, corner_radius)
+        layers = b.segment_layers(data, encoding, legend, orientation, corner_radius, size)
         if segment_labels:
             at_mid = b.bar_encoding(orientation, category=category, value=f"{_MID}:Q")
             layers.append(
@@ -234,7 +240,7 @@ def stacked_bar_chart(
             .encode(text=alt.Text(f"{b.TOTAL}:Q", format=value_format), **at_top)
         )
     layers.append(b.hover_layer(columns, category, tooltip, hover, click, orientation,
-                                full_span=legend_zoom or show_labels))
+                                full_span=legend_zoom or show_labels, gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 
@@ -265,6 +271,7 @@ def _zoom_layers(
     show_labels: bool,
     min_label_share: float,
     corner_radius: float,
+    size: dict,
 ) -> list[alt.Chart]:
     """
     Layers of the segments with legend_zoom: each layer keeps the series chosen in the
@@ -283,10 +290,10 @@ def _zoom_layers(
         opacity=opacity, color=color, order=order, **encoding,
     )
     positive = base.transform_filter(alt.datum[y] >= 0).mark_bar(
-        **b.end_corners(orientation, positive=True, radius=corner_radius),
+        **b.end_corners(orientation, positive=True, radius=corner_radius), **size,
     )
     negative = base.transform_filter(alt.datum[y] < 0).mark_bar(
-        **b.end_corners(orientation, positive=False, radius=corner_radius),
+        **b.end_corners(orientation, positive=False, radius=corner_radius), **size,
     )
     layers = [add_params(positive, legend), negative]
 

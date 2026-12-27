@@ -62,6 +62,19 @@ with show_code():
         )
     )
 
+st.subheader("Gaps")
+st.caption(
+    "Bars touching within each group (`bar_gap=0`) and more room between groups "
+    "(`category_gap`): each month reads as one block."
+)
+with show_code():
+    st.altair_chart(
+        gph.grouped_bar_chart(
+            df, x="month", y="days", series="weather", value_format=",.0f",
+            date_format="%b", category_gap=0.3, bar_gap=0,
+        )
+    )
+
 st.subheader("Legend zoom")
 st.caption(
     "Click a weather type in the legend to show only its bars, with the axis fitted to "

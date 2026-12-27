@@ -72,6 +72,19 @@ with show_code():
         )
     )
 
+st.subheader("Gap between bars")
+st.caption(
+    "With hardly any gap (`category_gap`) and square corners, the bars read almost like an "
+    "area: the eye follows how the mix changes over time."
+)
+with show_code():
+    st.altair_chart(
+        gph.percent_stacked_bar_chart(
+            weather, x="month", y="days", series="weather", value_format=",.0f",
+            date_format="%b", category_gap=0.05, corner_radius=0,
+        )
+    )
+
 st.subheader("Custom palette")
 st.caption(
     "A Vega color scheme instead of the theme palette (here \"tableau10\"), or a list "

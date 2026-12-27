@@ -106,7 +106,8 @@ st.subheader("Pareto")
 st.caption(
     "Cars per brand sorted from most to least (bars, left axis) and the cumulative share "
     "of all cars (line, right axis): the dashed line at 80% shows how few brands make up "
-    "most of the dataset. Bars keep the row order of the DataFrame, so sort it first."
+    "most of the dataset. Bars keep the row order of the DataFrame, so sort it first; "
+    "`category_gap` sets the room between them."
 )
 with show_code():
     st.altair_chart(
@@ -114,6 +115,7 @@ with show_code():
             pareto, x="brand", y="cars", y2="cum_share", y_mark="bar",
             y_title="Cars", y2_title="Cumulative share", value_format=",.0f",
             y2_value_format=".0%", y2_axis_format="%", show_points=True,
+            category_gap=0.05,
             ref_lines=[gph.RefLine(0.8, series="cum_share", label="80%")],
         )
     )

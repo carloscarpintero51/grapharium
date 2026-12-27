@@ -40,6 +40,7 @@ def percent_stacked_bar_chart(
     show_legend: bool = True,
     legend_highlight: bool = True,
     corner_radius: float = 4,
+    category_gap: float | None = None,
     orientation: Orientation = "vertical",
     palette: Palette | None = None,
     reverse_palette: bool = False,
@@ -103,6 +104,10 @@ def percent_stacked_bar_chart(
     corner_radius : radius in px of the corners at the end of each stack away from 0 (only
         the segment at the end is rounded; Vega caps it at half the thickness of the bar).
         0 = square corners.
+    category_gap : gap between bars, as a fraction of the space of each category: 0 = touching,
+        0.5 = as wide as the bar; it must be less than 1. None = 0.2 (in Streamlit it looks
+        like 0.3, because its theme narrows the bars; with a value, the gap is the same
+        everywhere).
     orientation : "vertical" (bars going up) or "horizontal" (bars going right; better with
         long category labels or many categories).
     palette : custom colors for the series instead of the theme's categorical palette: a
@@ -116,6 +121,7 @@ def percent_stacked_bar_chart(
         theme's).
     """
     b.check_radius("percent_stacked_bar_chart", corner_radius)
+    gap, size = b.gap_and_size("percent_stacked_bar_chart", category_gap, orientation)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     data, order, series_order = b.prepare_long(df, x, y, series, date_format)
     palette_kwargs = palette_scale(palette, diverging=False, reverse=reverse_palette,
@@ -131,7 +137,7 @@ def percent_stacked_bar_chart(
     )
     columns[_ABS_TOTAL] = data.groupby(x)[y].sum().reindex(order).to_numpy()
 
-    category = b.category_encoding(x, order, x_title, orientation)
+    category = b.category_encoding(x, order, x_title, orientation, gap)
     hover, click, legend = b.selections(x, series, selection_name,
                                         legend_highlight and show_legend)
 
@@ -147,7 +153,7 @@ def percent_stacked_bar_chart(
     # color each label sits on
     encoding["color"] = b.color_encoding(series_order, legend=bool(series) and show_legend,
                                          palette=palette_kwargs)
-    layers = b.segment_layers(data, encoding, legend, orientation, corner_radius)
+    layers = b.segment_layers(data, encoding, legend, orientation, corner_radius, size)
 
     if show_labels:
         # Light or dark text according to the color of its segment, read from the scale
@@ -175,7 +181,8 @@ def percent_stacked_bar_chart(
     if show_total:
         total = alt.Tooltip(f"{_ABS_TOTAL}:Q", title="Total", format=value_format)
         tooltip.insert(1 + (len(series_order) if series else 1), total)
-    layers.append(b.hover_layer(columns, category, tooltip, hover, click, orientation))
+    layers.append(b.hover_layer(columns, category, tooltip, hover, click, orientation,
+                                gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 

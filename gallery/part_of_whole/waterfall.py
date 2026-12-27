@@ -49,6 +49,20 @@ with show_code():
         )
     )
 
+st.subheader("Gap between bars")
+st.caption(
+    "With the bars touching (`category_gap=0`) each step starts right where the previous one "
+    "ends, so the connectors aren't needed."
+)
+with show_code():
+    st.altair_chart(
+        gph.waterfall_chart(
+            y2009, x="month", y="nonfarm_change", date_format="%b", total_label="2009",
+            value_format=",.0f", y_title="Jobs (thousands)", category_gap=0,
+            show_connectors=False,
+        )
+    )
+
 st.subheader("Subtotals")
 st.caption("Quarterly change in 2008 and 2009, with the 2008 subtotal in between.")
 crisis = df[df["month"].dt.year.isin([2008, 2009])].copy()

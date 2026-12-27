@@ -63,6 +63,19 @@ with show_code():
         )
     )
 
+st.subheader("Gap between bars")
+st.caption(
+    "Thinner bars with more room between them (`category_gap`): 0 = touching, 0.5 = a gap as "
+    "wide as the bar."
+)
+with show_code():
+    st.altair_chart(
+        gph.stacked_bar_chart(
+            df, x="month", y="days", series="weather", value_format=",.0f", date_format="%b",
+            category_gap=0.5,
+        )
+    )
+
 st.subheader("Labels and crosshair")
 st.caption(
     "Total on top of each bar and the value of each segment inside it (segments under 5 % "

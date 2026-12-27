@@ -91,6 +91,7 @@ def target_bar_chart(
     show_legend: bool = True,
     legend_highlight: bool = True,
     corner_radius: float = 4,
+    category_gap: float | None = None,
     orientation: Orientation = "horizontal",
     below_color: str | None = None,
     over_color: str | None = None,
@@ -180,6 +181,9 @@ def target_bar_chart(
         other (double click clears). Only with `show_legend`.
     corner_radius : radius in px of the corners at the end of each bar (value and target) away
         from 0 (Vega caps it at half the thickness of the bar). 0 = square corners.
+    category_gap : gap between the background bars, as a fraction of the space of each category:
+        0 = touching, 0.5 = as wide as the bar; it must be less than 1. The value bar keeps its
+        proportion to the background one. None = the usual gap (about 0.3).
     orientation : "horizontal" (default, like a budget dashboard: bars going right, better with
         long names) or "vertical" (bars going up).
     below_color : custom CSS color of the value bar (and its label) while the target is not
@@ -189,6 +193,11 @@ def target_bar_chart(
         "good".
     """
     b.check_radius("target_bar_chart", corner_radius)
+    gap, _ = b.gap_and_size("target_bar_chart", category_gap, orientation)
+    # With a gap of its own, the background bar fills the band and the value bar keeps its
+    # proportion to it
+    track_size = _TRACK_SIZE if category_gap is None else 1
+    bar_size = _BAR_SIZE * track_size / _TRACK_SIZE
     if target_style not in ("both", "bar", "line"):
         raise ValueError(f"target_bar_chart: target_style must be 'both', 'bar' or "
                          f"'line', got {target_style!r}.")
@@ -228,7 +237,7 @@ def target_bar_chart(
     if tooltip_fields:
         data = b.merge_tooltip_fields(data, df, x, tooltip_fields, date_format)
 
-    category = b.category_encoding(x, order, x_title, orientation)
+    category = b.category_encoding(x, order, x_title, orientation, gap)
     hover = hover_selection(x, nearest=False)  # nearest doesn't apply to bars
     click = click_selection(selection_name, x)
     legend = (
@@ -263,14 +272,14 @@ def target_bar_chart(
     )
     track_pos, track_neg = _rounded_ends(track, _TARGET, orientation, corner_radius,
                                          color=theme.NEUTRAL,
-                                         **{size: {"band": _TRACK_SIZE}})
+                                         **{size: {"band": track_size}})
     # 2. Value bar: thinner, gray or in the color of the status
     bar = alt.Chart(data).encode(color=color, opacity=opacity, **encode(f"{_VALUE}:Q"))
     bar_pos, bar_neg = _rounded_ends(bar, _VALUE, orientation, corner_radius,
-                                     **{size: {"band": _BAR_SIZE}})
+                                     **{size: {"band": bar_size}})
     # 3. Target mark: as thick as the background bar (it crosses it), above the value
     tick = alt.Chart(data).mark_tick(
-        color=theme.NEUTRAL, thickness=_TICK_THICKNESS, **{size: {"band": _TRACK_SIZE}},
+        color=theme.NEUTRAL, thickness=_TICK_THICKNESS, **{size: {"band": track_size}},
     ).encode(
         opacity=opacity,
         **encode(value_axis if target_style == "line" else f"{_TARGET}:Q"),
@@ -308,7 +317,7 @@ def target_bar_chart(
         alt.Tooltip(f"{_STATUS}:N", title="Status"),
     ], tooltip_fields)
     layers.append(b.hover_layer(data, category, tooltip, hover, click, orientation,
-                                clip=room_expr is not None))
+                                clip=room_expr is not None, gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 

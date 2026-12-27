@@ -88,6 +88,20 @@ with show_code():
         )
     )
 
+st.subheader("Gap between bars")
+st.caption(
+    "Thinner bars with more room between them (`category_gap`): 0 = touching, 0.5 = a gap as "
+    "wide as the bar."
+)
+with show_code():
+    st.altair_chart(
+        gph.bar_chart(
+            life, x="country", y="life_expect", sort="descending", max_bars=15,
+            value_format=".1f", y_title="Life expectancy (years)", height=420,
+            category_gap=0.5,
+        )
+    )
+
 st.subheader("Error bars")
 st.caption(
     "Average barley yield per variety ± one standard deviation across its 12 plots: "
