@@ -43,6 +43,7 @@ from grapharium.core.theme import (
     set_grid_style,
     set_hover,
     set_palette,
+    set_theme,
 )
 
 __all__ = [
@@ -52,5 +53,5 @@ __all__ = [
     "format_value", "get_renderer",
     "grid_kwargs", "hover_selection", "legend_selection", "ref_line_layers", "reset_palette",
     "save_image", "scale_selection",
-    "set_grid_style", "set_hover", "set_palette", "static_domains", "to_image", "to_long", "top_n_mask", "value_axis", "with_renderer",
+    "set_grid_style", "set_hover", "set_palette", "set_theme", "static_domains", "to_image", "to_long", "top_n_mask", "value_axis", "with_renderer",
 ]

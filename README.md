@@ -59,6 +59,13 @@ st.altair_chart(gph.line_chart(df, x="month", y="sales"))
 gph.enable_theme()
 gph.line_chart(df, x="month", y="sales")
 
+# Theme for notebooks and exported images: "light" (default), "dark", "nord",
+# "solarized_light" or "colorblind"
+# (in Streamlit the charts already follow the app's light/dark mode)
+gph.set_theme("dark")
+with gph.set_theme("light"):  # only inside the block
+    gph.save_image(gph.line_chart(df, x="month", y="sales"), "sales.png")
+
 # Grid style of the value axis (for all the charts that follow):
 # "solid" (default), "dashed" or "dotted". The default is in core/theme.py (GRID_STYLE).
 gph.set_grid_style("dashed")
@@ -74,7 +81,7 @@ gph.set_palette(
     positive="#3CA951",
     negative="#E0262F",
 )
-gph.reset_palette()  # back to the package colors
+gph.reset_palette()  # back to the colors of the theme
 ```
 
 In Streamlit, the app theme (`gallery/.streamlit/config.toml`) overrides the color
@@ -127,9 +134,9 @@ st.download_button("Download PNG", gph.to_image(chart, "png"), "sales.png")
 | `format` | file extension | `"svg"`, `"png"`, `"jpeg"` / `"jpg"` |
 | `width` / `height` | those of the chart | px of the chart area; `width="container"` is exported at 700 px |
 | `scale` | `2` | multiplies the pixels of the PNG/JPEG (doesn't affect SVG) |
-| `background` | `"white"` | CSS color; `None` = transparent (SVG and PNG only) |
+| `background` | that of the theme (white in `light`) | CSS color; `None` = transparent (SVG and PNG only) |
 | `quality` | `90` | JPEG quality (1-100) |
-| `theme` | `True` | applies the package theme even if `enable_theme()` wasn't called |
+| `theme` | `True` | applies the package theme (that of `set_theme`) even if `enable_theme()` wasn't called |
 
 The image is static: it shows the initial state of the chart (no tooltip, hover, click or
 zoom). The theme font is only used if it is installed on the system.
@@ -197,7 +204,7 @@ To try the charts on your own data without writing code, use the
   charts.
 - [docs/chart-request.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/chart-request.md): template to request a new chart.
 - [docs/colors.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/colors.md): theme, palettes and semantic colors.
-- [docs/theme.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/theme.md): theme options (background, grid style, hover,
+- [docs/theme.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/theme.md): theme options (light and dark, background, grid style, hover,
   reference line strokes, renderer).
 
 ## Credits

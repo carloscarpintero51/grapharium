@@ -17,15 +17,16 @@ By default, every chart uses the theme's palettes:
 - **Streamlit**: the palettes come from `gallery/.streamlit/config.toml`
   (`chartCategoricalColors`, `chartSequentialColors`, `chartDivergingColors`) and change
   with light/dark mode.
-- **Notebooks**: `gph.enable_theme()` applies the package theme (light version) with a
+- **Notebooks**: `gph.enable_theme()` applies the package theme (`light` by default) with a
   white background, so the charts are readable even if the notebook is in dark mode.
+  `gph.set_theme("dark")` changes to another theme (see [theme.md](theme.md#3-themes)).
   `gph.enable_theme(background="#f7f7f7")` uses another color and `background=None` leaves
   it transparent. The same color is painted with CSS behind the canvas: with a non-integer
   screen zoom (125 %, 150 %), Vega's partial redraw on each hover leaves the edge of the
   redrawn area semi-transparent, and on a dark notebook you would see gray frames around
   the points.
 - **Changing them for all the charts**: `gph.set_palette(...)` (and `gph.reset_palette()`
-  to go back).
+  to go back to the colors of the theme).
 
 ```python
 gph.set_palette(categorical=["#264653", "#2a9d8f", "#e9c46a"], positive="#2e7d32")
