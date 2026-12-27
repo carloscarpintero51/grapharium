@@ -79,6 +79,17 @@ with right, show_code():
                              target_style="line", label_parts=("percent",), height=450)
     )
 
+st.subheader("Gap between bars")
+st.caption(
+    "Less room between months (`category_gap`): both bars get thicker and keep their "
+    "proportion."
+)
+with show_code():
+    st.altair_chart(
+        gph.target_bar_chart(rain, x="month", target="normal", value_format=",.0f",
+                             y_title="Precipitation (mm)", height=450, category_gap=0.1)
+    )
+
 st.subheader("Labels only")
 st.caption(
     "Value axis and gridlines hidden, like a budget dashboard: the labels already give "

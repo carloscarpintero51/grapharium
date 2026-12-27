@@ -18,7 +18,7 @@ from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
 _POSITIVE = "_gph_positive"  # True if the bar goes from 0 towards + (rounding and label)
-_INNER_PADDING = 0.2  # gap between the bars of the same group
+_BAR_GAP = 0.2  # gap between the bars of the same group
 # Fixed name of the legend selection with legend_zoom (see core.legend_selection)
 _LEGEND_PARAM = "gph_grouped_bar_legend"
 
@@ -48,6 +48,8 @@ def grouped_bar_chart(
     legend_highlight: bool = True,
     legend_zoom: bool = False,
     corner_radius: float = 4,
+    category_gap: float = b.PADDING,
+    bar_gap: float = _BAR_GAP,
     orientation: Orientation = "vertical",
     palette: Palette | None = None,
     reverse_palette: bool = False,
@@ -115,6 +117,11 @@ def grouped_bar_chart(
         legend_highlight.
     corner_radius : radius in px of the corners at the end of each bar away from 0 (Vega
         caps it at half the thickness of the bar). 0 = square corners.
+    category_gap : gap between groups, as a fraction of the space of each category: 0 =
+        touching, 0.5 = as wide as the group; it must be less than 1.
+    bar_gap : gap between the bars of a group, as a fraction of the space of each bar: 0 =
+        touching; it must be less than 1. Only with `series`. Keep it smaller than
+        category_gap, or the groups are hard to tell apart.
     orientation : "vertical" (bars going up) or "horizontal" (bars going right; better with
         long category labels or many categories).
     palette : custom colors for the series instead of the theme's categorical palette: a
@@ -128,6 +135,8 @@ def grouped_bar_chart(
         theme's).
     """
     b.check_radius("grouped_bar_chart", corner_radius)
+    b.check_gap("grouped_bar_chart", "category_gap", category_gap)
+    b.check_gap("grouped_bar_chart", "bar_gap", bar_gap)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     data, order, series_order = b.prepare_long(df, x, y, series, date_format)
     palette_kwargs = palette_scale(palette, diverging=False, reverse=reverse_palette,
@@ -151,7 +160,7 @@ def grouped_bar_chart(
             low_px=b.label_px(shown.loc[~shown[_POSITIVE], y], value_format, orientation),
         )
 
-    category = b.category_encoding(x, order, x_title, orientation)
+    category = b.category_encoding(x, order, x_title, orientation, category_gap)
     legend_zoom = bool(legend_zoom and series and show_legend)
     hover, click, legend = b.selections(x, series, selection_name,
                                         legend_highlight and show_legend and not legend_zoom)
@@ -169,7 +178,7 @@ def grouped_bar_chart(
 
     # The offset (xOffset / yOffset) spreads the bars of each group within its band
     offset = dict(offset=b.SERIES, offset_order=series_order,
-                  offset_padding=_INNER_PADDING) if series else {}
+                  offset_padding=bar_gap) if series else {}
     encoding = b.bar_encoding(
         orientation, category=category,
         value=b.value_encoding(y, y_title, axis_format, orientation, scale=scale,
@@ -185,11 +194,11 @@ def grouped_bar_chart(
 
     # Positive and negative bars in separate layers to round the end away from 0
     # (cornerRadiusEnd always rounds the same side, also in the negative ones).
-    # Each bar fills its whole sub-band (the gap comes from _INNER_PADDING). Otherwise the
+    # Each bar fills its whole sub-band (the gap is only bar_gap). Otherwise the
     # Streamlit theme (bar.discreteBandSize = 0.85) narrows it and Vega-Lite centers it with
     # the width of the group's band instead of the sub-band's: it ends up shifted down/right
     # from its label and from the center of the group.
-    size = {"width" if orientation == "vertical" else "height": alt.RelativeBandSize(1)}
+    size = b.full_band(orientation)
     base = by_legend(alt.Chart(data)).encode(**encoding)
     positive = base.transform_filter(alt.datum[_POSITIVE]).mark_bar(
         **b.end_corners(orientation, positive=True, radius=corner_radius), **size,
@@ -216,7 +225,7 @@ def grouped_bar_chart(
     tooltip = b.column_tooltip(x, x_title, series, series_order, y_title or y,
                                value_format, show_total, tooltip_fields)
     layers.append(b.hover_layer(columns, category, tooltip, hover, click, orientation,
-                                full_span=legend_zoom or show_labels))
+                                full_span=legend_zoom or show_labels, gap=category_gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 

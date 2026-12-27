@@ -115,20 +115,22 @@ def segment_layers(
     encoding: dict,
     legend: alt.Parameter | None,
     orientation: Orientation,
-    radius: float = RADIUS,
+    radius: float,
+    size: dict,
 ) -> list[alt.Chart]:
     """
     Layers of the stacked segments (output of stack_segments), split by corner to round
     only the ends of each stack (with `radius` px): mark properties can't depend on
-    datum. The legend parameter goes only on the first layer.
+    datum. The legend parameter goes only on the first layer. `size`: mark arguments with the
+    thickness of the bars (gap_and_size).
     """
     base = alt.Chart(data).encode(**encoding)
-    inner = base.transform_filter(alt.datum[CORNER] == "none").mark_bar()
+    inner = base.transform_filter(alt.datum[CORNER] == "none").mark_bar(**size)
     top = base.transform_filter(alt.datum[CORNER] == "top").mark_bar(
-        **end_corners(orientation, positive=True, radius=radius),
+        **end_corners(orientation, positive=True, radius=radius), **size,
     )
     bottom = base.transform_filter(alt.datum[CORNER] == "bottom").mark_bar(
-        **end_corners(orientation, positive=False, radius=radius),
+        **end_corners(orientation, positive=False, radius=radius), **size,
     )
     return [add_params(inner, legend), top, bottom]
 
@@ -221,17 +223,29 @@ def label_scale(
 
 
 def category_encoding(
-    x: str, order: list, title: str | None, orientation: Orientation,
+    x: str, order: list, title: str | None, orientation: Orientation, gap: float = PADDING,
 ) -> alt.X | alt.Y:
     """
     Category axis in input order, shared by all the layers. In horizontal charts the
-    first category is at the top.
+    first category is at the top. `gap`: between categories (fraction of the step of each
+    one); hover_layer needs the same one.
     """
-    kwargs = {"sort": order, "title": title, "scale": alt.Scale(paddingInner=PADDING)}
+    kwargs = {"sort": order, "title": title, "scale": alt.Scale(paddingInner=gap)}
+    # With hardly any gap, the first and last bands touch the ends of the axis and Streamlit's
+    # theme (labelFlush) would move their labels off the center of the bar
+    flush = {} if gap == PADDING else {"labelFlush": False}
     if orientation == "vertical":
-        axis = alt.Axis(labelAngle=0, labelLimit=120, labelOverlap=True)
+        axis = alt.Axis(labelAngle=0, labelLimit=120, labelOverlap=True, **flush)
         return alt.X(f"{x}:N", axis=axis, **kwargs)
-    return alt.Y(f"{x}:N", axis=alt.Axis(labelLimit=160), **kwargs)
+    return alt.Y(f"{x}:N", axis=alt.Axis(labelLimit=160, **flush), **kwargs)
+
+
+def full_band(orientation: Orientation) -> dict:
+    """
+    Mark argument so that each bar fills its whole band and the gap is only that of the
+    scale: Streamlit's theme (bar.discreteBandSize = 0.85) narrows the bars otherwise.
+    """
+    return {"width" if orientation == "vertical" else "height": alt.RelativeBandSize(1)}
 
 
 def value_encoding(
@@ -292,6 +306,26 @@ def check_radius(chart: str, radius: float) -> None:
     """ValueError if corner_radius is not a number >= 0 (px)."""
     if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not radius >= 0:
         raise ValueError(f"{chart}: corner_radius must be >= 0 (px); got {radius!r}.")
+
+
+def check_gap(chart: str, name: str, gap: float) -> None:
+    """ValueError if a gap parameter (`name`) is not a number from 0 to less than 1."""
+    if isinstance(gap, bool) or not isinstance(gap, (int, float)) or not 0 <= gap < 1:
+        raise ValueError(f"{chart}: {name} must be from 0 to less than 1; got {gap!r}.")
+
+
+def gap_and_size(
+    chart: str, category_gap: float | None, orientation: Orientation,
+) -> tuple[float, dict]:
+    """
+    Validates `category_gap` and returns the gap of the scale and the mark arguments with the
+    thickness of the bars: with None, the usual ones (PADDING, and the thickness of the theme);
+    with a value, that gap exactly (full_band).
+    """
+    if category_gap is None:
+        return PADDING, {}
+    check_gap(chart, "category_gap", category_gap)
+    return category_gap, full_band(orientation)
 
 
 def end_corners(orientation: Orientation, positive: bool, radius: float = RADIUS) -> dict:
@@ -425,6 +459,7 @@ def hover_layer(
     orientation: Orientation,
     clip: bool = False,
     full_span: bool = False,
+    gap: float = PADDING,
 ) -> alt.Chart:
     """
     Invisible layer: a strip across the whole chart for each category that carries the
@@ -440,6 +475,8 @@ def hover_layer(
     the strip is not part of the domain of the value axis. For legend_zoom, where the
     domain must follow only the visible series, and to also cover the room for the labels
     (label_scale), which is outside the domain.
+
+    gap : that of category_encoding, to work out the full step.
     """
     size = "width" if orientation == "vertical" else "height"
     if full_span:
@@ -450,6 +487,6 @@ def hover_layer(
         encoding = bar_encoding(orientation, category=category, value=f"{YMIN}:Q",
                                 value2=f"{YMAX}:Q")
     layer = alt.Chart(columns).mark_bar(
-        opacity=0, clip=clip, **{size: {"band": 1 / (1 - PADDING)}},
+        opacity=0, clip=clip, **{size: {"band": 1 / (1 - gap)}},
     )
     return add_params(layer.encode(tooltip=tooltip, **encoding), hover, click)

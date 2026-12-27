@@ -78,6 +78,7 @@ def pca_variance_chart(
     show_labels: bool = False,
     show_legend: bool = True,
     corner_radius: float = 4,
+    category_gap: float | None = None,
 ) -> alt.LayerChart:
     """
     Scree plot: the share of the variance each principal component explains (bars) and the
@@ -143,11 +144,16 @@ def pca_variance_chart(
         cumulative variance: without it there is a single series.
     corner_radius : radius in px of the top corners of the bars (Vega caps it at half the width of
         the bar). 0 = square corners.
+    category_gap : gap between bars, as a fraction of the space of each category: 0 = touching,
+        0.5 = as wide as the bar; it must be less than 1. None = 0.2 (in Streamlit it looks
+        like 0.3, because its theme narrows the bars; with a value, the gap is the same
+        everywhere).
 
     Order: components go from highest to lowest variance (PC1, PC2...), as the PCA gives them; bare
     values are drawn in the order received.
     """
     b.check_radius("pca_variance_chart", corner_radius)
+    gap, size = b.gap_and_size("pca_variance_chart", category_gap, "vertical")
     if max_components is not None and max_components < 1:
         raise ValueError(f"pca_variance_chart: max_components must be >= 1 or None; "
                          f"got {max_components!r}.")
@@ -177,7 +183,7 @@ def pca_variance_chart(
         scale.nice = False
     value = b.value_encoding(_RATIO, y_title, axis_format, "vertical", scale=scale,
                              show_axis=show_value_axis, show_grid=show_grid)
-    category = b.category_encoding(_COMPONENT, order, x_title, "vertical")
+    category = b.category_encoding(_COMPONENT, order, x_title, "vertical", gap)
     category.scale.domain = order  # fixed: the layer filtered by the hover doesn't recompute it
     hover = hover_selection(_COMPONENT, nearest=False)  # nearest doesn't apply to bars
     click = click_selection(selection_name, [_COMPONENT, _N])
@@ -198,7 +204,7 @@ def pca_variance_chart(
     # 1. Bars: they carry the value axis and the legend (the first layer with color)
     layers = [
         alt.Chart(data).mark_bar(**b.end_corners("vertical", positive=True,
-                                                radius=corner_radius))
+                                                radius=corner_radius), **size)
         .encode(x=category, y=value, color=color(_BAR_KEY), opacity=opacity)
     ]
 
@@ -265,7 +271,7 @@ def pca_variance_chart(
         tooltip.append(alt.Tooltip(f"{_VARIANCE}:Q", title="Variance",
                                    format=_VARIANCE_FORMAT))
     layers.append(b.hover_layer(data, category, tooltip, hover, click, "vertical",
-                                full_span=True))
+                                full_span=True, gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 

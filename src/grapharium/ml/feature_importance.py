@@ -72,6 +72,7 @@ def feature_importance_chart(
     sign_colors: SignColors | None = "diverging",
     style: BarStyle = "bar",
     point_size: int = 80,
+    category_gap: float | None = None,
     show_labels: bool = False,
     max_labels: int | None = None,
     orientation: Orientation = "horizontal",
@@ -144,6 +145,10 @@ def feature_importance_chart(
     style : "bar" (bars) or "lollipop" (thin line with a dot at the end; better with many
         variables).
     point_size : with style="lollipop", area of the dot in px².
+    category_gap : gap between bars, as a fraction of the space of each category: 0 = touching,
+        0.5 = as wide as the bar; it must be less than 1. None = 0.2 (in Streamlit it looks
+        like 0.3, because its theme narrows the bars; with a value, the gap is the same
+        everywhere). Only with style="bar".
     show_labels : writes the value at the end of each bar (after the error, if any).
     max_labels : with show_labels, labels only the n bars with the highest |value|.
     orientation : "horizontal" (default: long variable names) or "vertical".
@@ -196,8 +201,8 @@ def feature_importance_chart(
         axis_format=axis_format, show_value_axis=show_value_axis, show_grid=show_grid,
         selection_name=selection_name, error=_ERROR if has_error else None,
         sign_colors=sign_colors if has_negatives else None, style=style,
-        point_size=point_size, show_labels=show_labels, max_labels=max_labels,
-        orientation=orientation,
+        point_size=point_size, category_gap=category_gap, show_labels=show_labels,
+        max_labels=max_labels, orientation=orientation,
     )
 
 

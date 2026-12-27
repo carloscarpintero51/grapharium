@@ -80,6 +80,7 @@ def bar_chart(
     show_labels: bool = False,
     max_labels: int | None = None,
     corner_radius: float = 4,
+    category_gap: float | None = None,
     orientation: Orientation = "horizontal",
     positive_color: str | None = None,
     negative_color: str | None = None,
@@ -157,6 +158,10 @@ def bar_chart(
     corner_radius : radius in px of the corners at the end of each bar away from 0 (Vega
         caps it at half the thickness of the bar). 0 = square corners. Only with
         style="bar".
+    category_gap : gap between bars, as a fraction of the space of each category: 0 = touching,
+        0.5 = as wide as the bar; it must be less than 1. None = 0.2 (in Streamlit it looks
+        like 0.3, because its theme narrows the bars; with a value, the gap is the same
+        everywhere). Only with style="bar".
     orientation : "horizontal" (default, the usual choice for a ranking: categories on the
         vertical axis, better with long names or many categories) or "vertical".
     positive_color : with sign_colors="semantic", custom CSS color of the positives (and 0).
@@ -168,6 +173,9 @@ def bar_chart(
     semantic = (theme.own_color(positive_color, theme.POSITIVE, "positive_color"),
                 theme.own_color(negative_color, theme.NEGATIVE, "negative_color"))
     b.check_radius("bar_chart", corner_radius)
+    band_gap, size = b.gap_and_size("bar_chart", category_gap, orientation)
+    if style != "bar":
+        band_gap = b.PADDING  # the lollipop has no bars to separate
     data = _prepare(df, x, y, error, date_format, sort, max_bars)
     data[b.SHOW_LABEL] = top_n_mask(data[y], max_labels)
     order = data[x].tolist()
@@ -193,7 +201,7 @@ def bar_chart(
         if extra:
             data = b.merge_tooltip_fields(data, df, x, extra, date_format)
 
-    category = b.category_encoding(x, order, x_title, orientation)
+    category = b.category_encoding(x, order, x_title, orientation, band_gap)
     hover, click, _ = b.selections(x, None, selection_name, legend_highlight=False)
     opacity = b.bar_opacity(hover, click, None)
     color = _color(sign_colors, semantic)
@@ -212,10 +220,10 @@ def bar_chart(
         bars = base.encode(**encode(value))
         layers = [
             bars.transform_filter(alt.datum[_POSITIVE]).mark_bar(
-                **b.end_corners(orientation, positive=True, radius=corner_radius),
+                **b.end_corners(orientation, positive=True, radius=corner_radius), **size,
             ),
             bars.transform_filter(~alt.datum[_POSITIVE]).mark_bar(
-                **b.end_corners(orientation, positive=False, radius=corner_radius),
+                **b.end_corners(orientation, positive=False, radius=corner_radius), **size,
             ),
         ]
     else:
@@ -280,7 +288,7 @@ def bar_chart(
         ]
     layers.append(
         b.hover_layer(data, category, build_tooltip(tooltip, tooltip_fields), hover, click,
-                      orientation, full_span=show_labels)
+                      orientation, full_span=show_labels, gap=band_gap)
     )
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)

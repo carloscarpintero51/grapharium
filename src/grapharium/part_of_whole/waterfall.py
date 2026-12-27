@@ -80,6 +80,7 @@ def waterfall_chart(
     show_legend: bool = True,
     legend_highlight: bool = True,
     corner_radius: float = 2,
+    category_gap: float | None = None,
     orientation: Orientation = "vertical",
     invert_colors: bool = False,
     increase_color: str | None = None,
@@ -146,6 +147,10 @@ def waterfall_chart(
     corner_radius : radius in px of the four corners of each bar (they are floating bars: there is
         no end attached to 0). Vega caps it at half the width or height of the bar. 0 = square
         corners.
+    category_gap : gap between bars, as a fraction of the space of each category: 0 = touching,
+        0.5 = as wide as the bar; it must be less than 1. None = 0.2 (in Streamlit it looks
+        like 0.3, because its theme narrows the bars; with a value, the gap is the same
+        everywhere).
     orientation : "vertical" (the steps from left to right) or "horizontal" (from top to bottom;
         better with long step names or many steps).
     invert_colors : inverts the colors of the steps: "Increase" in red and "Decrease" in green. For
@@ -159,6 +164,7 @@ def waterfall_chart(
     total_color : same for the totals. None = the theme's gray.
     """
     b.check_radius("waterfall_chart", corner_radius)
+    gap, size = b.gap_and_size("waterfall_chart", category_gap, orientation)
     colors = _colors(invert_colors, increase_color, decrease_color, total_color)
     data = _prepare_steps(df, x, y, totals, total_label, date_format)
     order = data[x].tolist()
@@ -181,7 +187,7 @@ def waterfall_chart(
     if tooltip_fields:
         data = b.merge_tooltip_fields(data, df, x, tooltip_fields, date_format)
 
-    category = b.category_encoding(x, order, x_title, orientation)
+    category = b.category_encoding(x, order, x_title, orientation, gap)
     hover = hover_selection(x, nearest=False)  # nearest doesn't apply to bars
     click = click_selection(selection_name, x)
     legend = (
@@ -207,7 +213,7 @@ def waterfall_chart(
 
     value = b.value_encoding(_START, y_title, axis_format, orientation, scale=scale,
                              show_axis=show_value_axis, show_grid=show_grid)
-    bars = alt.Chart(data).mark_bar(cornerRadius=corner_radius).encode(
+    bars = alt.Chart(data).mark_bar(cornerRadius=corner_radius, **size).encode(
         color=color,
         opacity=opacity,
         **b.bar_encoding(orientation, category=category, value=value, value2=f"{_END}:Q"),
@@ -238,7 +244,7 @@ def waterfall_chart(
         alt.Tooltip(f"{_END}:Q", title="Running total", format=value_format),
     ], tooltip_fields)
     layers.append(b.hover_layer(data, category, tooltip, hover, click, orientation,
-                                full_span=show_labels))
+                                full_span=show_labels, gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 

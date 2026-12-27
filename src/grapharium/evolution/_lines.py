@@ -102,13 +102,15 @@ def x_encoder(
     show_grid: bool,
     axis_format: str | None,
     clip: bool,
+    gap: float | None = None,
 ) -> Callable[[str], alt.X]:
     """
     Function that encodes a field on the x axis, the same in all the layers (same title, axis
     and scale; otherwise, Vega-Lite mixes titles or fails when merging the axes).
 
     Categories in the order of `order`; numbers without forcing 0. axis_format=None with dates
-    that span 2 years or more (and no zoom/pan, clip=False): one tick per year.
+    that span 2 years or more (and no zoom/pan, clip=False): one tick per year. `gap`: with
+    categories and bars, gap between them (fraction of the step); None = Vega-Lite's.
     """
     # Dates over 2+ years: one tick per year. Vega would pick ticks every few months and, when
     # removing the labels that overlap, could leave only months ("October, April"). Not with
@@ -128,6 +130,9 @@ def x_encoder(
         if kind == "N":
             axis.update(labelAngle=0, labelOverlap=True)
             kwargs["sort"] = order
+            if gap is not None:
+                kwargs["scale"] = alt.Scale(paddingInner=gap)
+                axis["labelFlush"] = False  # see _bars.category_encoding
         elif kind == "Q":
             kwargs["scale"] = alt.Scale(zero=False)
         return alt.X(f"{field}:{kind}", title=title, axis=alt.Axis(**axis), **kwargs)
