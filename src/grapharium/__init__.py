@@ -3,7 +3,7 @@ grapharium: show your data in one line of code. Interactive Altair charts for St
 Jupyter.
 
     import grapharium as gph
-    gph.enable_theme()          # only in notebooks
+    gph.enable_theme()          # only in notebooks (or gph.set_theme("dark"))
     chart = gph.line_chart(df, ...)
     gph.save_image(chart, "chart.png")  # export to SVG, PNG or JPEG
     gph.with_renderer(chart, "svg")     # force SVG or canvas (by default, based on the data)
@@ -19,6 +19,7 @@ from grapharium.core import (
     set_grid_style,
     set_hover,
     set_palette,
+    set_theme,
     to_image,
     to_long,
     with_renderer,
@@ -72,11 +73,12 @@ from grapharium.ranking import (
     isotype_chart,
     radar_chart,
 )
+from grapharium.themes import available_themes
 
 __version__ = "0.4.2"  # the version of the package: pyproject.toml reads it from here
 
 __all__ = [
-    "RefLine", "bar_chart", "bipolar_bar_chart", "bubble_map_chart", "bump_chart", "boxplot_chart", "choropleth_chart", "cluster_chart", "confusion_matrix_chart", "connection_map_chart", "donut_chart", "dual_axis_chart", "forecast_chart",
+    "RefLine", "available_themes", "bar_chart", "bipolar_bar_chart", "bubble_map_chart", "bump_chart", "boxplot_chart", "choropleth_chart", "cluster_chart", "confusion_matrix_chart", "connection_map_chart", "donut_chart", "dual_axis_chart", "forecast_chart",
     "geo_lines",
     "point_map_chart",
     "dumbbell_chart",
@@ -88,7 +90,7 @@ __all__ = [
     "linear_gauge_chart", "packed_bubble_chart", "pca_variance_chart", "progress_bar_chart",
     "percent_stacked_bar_chart", "precision_recall_chart", "prediction_error_chart",
     "radar_chart", "roc_curve_chart", "sankey_chart",
-    "scatter_chart", "set_grid_style", "set_hover", "set_palette", "stacked_bar_chart",
+    "scatter_chart", "set_grid_style", "set_hover", "set_palette", "set_theme", "stacked_bar_chart",
     "surface_map_chart",
     "target_bar_chart", "to_image", "to_long",
     "treemap_chart", "waterfall_chart", "with_renderer",

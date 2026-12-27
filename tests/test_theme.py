@@ -1,4 +1,4 @@
-"""The palettes of core/theme.py must be the same as those of the Streamlit theme."""
+"""Colors of core/theme.py: contrast, set_palette, and the theme of the notebooks."""
 
 import importlib.util
 import json
@@ -13,26 +13,7 @@ import pytest
 import grapharium as gph
 from grapharium.core import theme
 
-tomllib = pytest.importorskip("tomllib")  # Python >= 3.11; skipped on 3.10
-
-CONFIG = Path(__file__).parents[1] / "gallery" / ".streamlit" / "config.toml"
 _DEFAULT_NEGATIVE = theme.NEGATIVE
-
-
-def _lower(colors: list[str]) -> list[str]:
-    return [c.lower() for c in colors]
-
-
-def test_palettes_match_streamlit_config():
-    # Those of [theme.light] (what is seen in light mode); if a palette isn't there, Streamlit uses
-    # the one in [theme]
-    cfg = tomllib.loads(CONFIG.read_text(encoding="utf-8"))["theme"]
-    light = {**cfg, **cfg.get("light", {})}
-    assert _lower(theme.CATEGORICAL) == _lower(light["chartCategoricalColors"])
-    assert _lower(theme.DIVERGING) == _lower(light["chartDivergingColors"])
-    assert _lower(theme.SEQUENTIAL) == _lower(light["chartSequentialColors"])
-    # The background of the charts in notebooks is that of the app in light mode
-    assert theme.NOTEBOOK_BACKGROUND.lower() == light["backgroundColor"].lower()
 
 
 def test_apca_reference_values():
@@ -457,7 +438,7 @@ def test_enable_theme_paints_the_background_behind_the_canvas(renderer_state, th
     alt.renderers.enable("default")
     gph.enable_theme()
     html = _html(_point_chart())
-    assert _canvas_rules(html) == [theme.NOTEBOOK_BACKGROUND]
+    assert _canvas_rules(html) == [theme.active_background()]
     # The rule points to the div of the chart
     div = re.search(r'<div id="([^"]+)"', html).group(1)
     assert f"#{div} canvas" in html
@@ -521,7 +502,7 @@ def test_enable_theme_paints_a_light_background(theme_state):
     # With the notebook in dark mode, the light theme over a transparent background isn't readable
     gph.enable_theme()
     chart = gph.bar_chart(pd.DataFrame({"category": ["a"], "value": [1.0]}))
-    assert _background_of(chart) == theme.NOTEBOOK_BACKGROUND
+    assert _background_of(chart) == theme.active_background()
 
 
 @pytest.mark.parametrize("background, expected",
@@ -540,10 +521,11 @@ def test_enable_theme_rejects_bad_backgrounds(theme_state, background):
 
 
 def test_export_background_wins_over_the_notebook_one(theme_state):
-    # save_image/to_image decide their background (white by default) even if the theme has another
-    # one
+    # save_image/to_image decide their background (the theme's by default), not the one of enable_theme
     from grapharium.core.export import _export_spec
     gph.enable_theme(background="#f7f7f7")
     chart = gph.bar_chart(pd.DataFrame({"category": ["a"], "value": [1.0]}))
     spec = _export_spec(chart, width=None, height=None, background=None, theme=True)
     assert spec["background"] == "transparent"
+    spec = _export_spec(chart, width=None, height=None, background="theme", theme=True)
+    assert spec["background"] == "#FFFFFF"

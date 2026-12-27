@@ -41,6 +41,7 @@ jupyter lab notebooks/           # notebooks (start with index.ipynb)
 
 ```
 src/grapharium/
+  themes/          # light (default), dark, nord...: one file per theme, found by its file name
   core/            # common building blocks: theme, layout, axes, interaction, labels, formatting, data, icons, export
   distribution/    # histogram, violin, boxplot, density
   correlation/     # scatter (with size, also bubble), heatmap
@@ -59,7 +60,7 @@ notebooks/         # the same tests in Jupyter: <category>.ipynb (one per galler
 tests/             # smoke tests: each chart is built and validated with to_dict()
 docs/              # chart-request.md (template to request charts),
                    #   colors.md (theme, palette, color_scheme and semantic colors),
-                   #   theme.md (background, grid style, hover, strokes, renderer)
+                   #   theme.md (themes, background, grid style, hover, strokes, renderer)
 scripts/           # build_map_data.py: regenerates the maps of map/data/
 ```
 

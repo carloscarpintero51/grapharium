@@ -11,8 +11,8 @@ What it solves compared with Altair's chart.save():
 - Width: the charts use width="container", which means nothing in an image (Vega falls
   back to 300 px). Here it is replaced by a fixed width.
 - Theme: the package's theme is applied even if enable_theme() wasn't called.
-- Background: the theme's background can be transparent; here the default is white (JPEG
-  doesn't support transparency).
+- Background: the notebook's one can be transparent (enable_theme); here the default is that of
+  the theme, white in the light one (JPEG doesn't support transparency).
 - Resolution: `scale` multiplies the pixels of the PNG/JPEG so it looks sharp.
 
 The image shows the chart's initial state: tooltips, hover, click and zoom don't exist in
@@ -29,7 +29,7 @@ import numpy as np
 import vl_convert as vlc
 from PIL import Image
 
-from grapharium.core.theme import THEME_NAME
+from grapharium.core.theme import THEME_NAME, active_background
 
 ImageFormat = Literal["svg", "png", "jpeg"]
 
@@ -104,6 +104,10 @@ def _export_spec(
         spec["height"] = height
     _fill_container(spec, width or EXPORT_WIDTH, height)
 
+    if background == "theme":
+        # theme=False with another Altair theme: the background of ours doesn't go with it
+        ours = theme or alt.theme.active == THEME_NAME
+        background = active_background() if ours else "white"
     spec["background"] = background if background is not None else "transparent"
     return spec
 
@@ -135,7 +139,7 @@ def to_image(
     width: int | None = None,
     height: int | None = None,
     scale: float = 2.0,
-    background: str | None = "white",
+    background: str | None = "theme",
     quality: int = 90,
     theme: bool = True,
 ) -> bytes:
@@ -155,11 +159,12 @@ def to_image(
     height : height in px of the chart area. None = the chart's own.
     scale : multiplies the pixels of the PNG/JPEG (2 = twice as sharp, for high-density
         screens or printing). Doesn't affect SVG.
-    background : CSS background color ("white", "#11171c"...). None = transparent (SVG and
-        PNG only: JPEG has no alpha channel).
+    background : CSS background color ("white", "#11171c"...). "theme" (default) = that of the
+        package theme (white in the light one, see set_theme), or white with theme=False and
+        another Altair theme. None = transparent (SVG and PNG only: JPEG has no alpha channel).
     quality : JPEG quality, from 1 to 100 (higher = better and heavier).
-    theme : True applies the package's theme (the one of enable_theme), whether it is active
-        or not. False uses whichever Altair theme is active.
+    theme : True applies the package's theme (the one of set_theme, light by default), whether
+        it is active or not. False uses whichever Altair theme is active.
 
     The SVG is returned as UTF-8 text encoded to bytes (.decode() for the str). The theme's
     font is the default sans-serif of the system where it is exported.
@@ -191,7 +196,7 @@ def save_image(
     width: int | None = None,
     height: int | None = None,
     scale: float = 2.0,
-    background: str | None = "white",
+    background: str | None = "theme",
     quality: int = 90,
     theme: bool = True,
 ) -> Path | None:

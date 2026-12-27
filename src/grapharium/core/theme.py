@@ -1,14 +1,16 @@
 """
 Altair colors and theme shared by every chart.
 
-Source of truth: gallery/.streamlit/config.toml (the gallery's Streamlit theme). The
-palettes here are a copy of the ones in that file; if you change one, change the other.
+The colors come from the active theme: the files of grapharium/themes/, one per theme, light by
+default. The constants of this module (CATEGORICAL, NEUTRAL, GRID...) hold the values in use:
+the charts read them from here when they are built and set_theme() changes them. The light and
+dark themes are a copy of gallery/.streamlit/config.toml (the gallery's Streamlit theme).
 
-- In Streamlit: st.altair_chart uses theme="streamlit" by default, which takes the palettes
-  from config.toml (chartCategoricalColors, chartSequentialColors, ...) according to the
-  app's light/dark mode and overrides a good part of this theme. It only overrides the
-  color *scales* and the default color of the marks (the first of chartCategoricalColors):
-  a color written on the mark stays as is. That is why:
+- In Streamlit: without enable_theme() or set_theme(), the charts don't carry the package theme
+  and st.altair_chart (theme="streamlit" by default) gives them the app's palettes
+  (chartCategoricalColors, chartSequentialColors, ...) according to its light/dark mode. It
+  only sets the color *scales* and the default color of the marks (the first of
+  chartCategoricalColors): a color written on the mark stays as is. That is why:
   - Whatever has to follow the app's theme doesn't write colors on the mark: it uses a
     scale (`color=alt.Color(...)`), the mark's default color or, if the color is needed in
     another layer (reference lines, fills, text), a Vega expression that reads it from the
@@ -17,13 +19,13 @@ palettes here are a copy of the ones in that file; if you change one, change the
     well on light and dark backgrounds.
   Note: Streamlit doesn't pass its primaryColor to the charts. A chart's "main" color is
   the first of chartCategoricalColors (blue in the default theme).
-- In notebooks: call enable_theme() once so they look as in Streamlit (light version, with
-  a white background even if the notebook is in dark mode; enable_theme(background=None)
-  makes it transparent). It also loads Streamlit's Vega-Lite (NOTEBOOK_VEGALITE_VERSION).
-- At run time: set_palette() changes colors and palettes for the charts built afterwards
-  (in Streamlit only the semantic ones show, see its docstring) and reset_palette() goes
-  back to the ones here. This doesn't touch config.toml: if the change is meant to stay,
-  both files have to be edited.
+- In notebooks: call enable_theme() once so they look as in Streamlit in light mode, or
+  set_theme("dark") for another theme. The charts carry the theme's background, so they read
+  the same with the notebook in light or dark mode (enable_theme(background=None) makes it
+  transparent). They also load Streamlit's Vega-Lite (NOTEBOOK_VEGALITE_VERSION).
+- At run time: set_palette() changes colors and palettes of the active theme for the charts
+  built afterwards (in Streamlit only the semantic ones show, see its docstring) and
+  reset_palette() goes back to those of the theme.
 """
 
 import json
@@ -34,35 +36,22 @@ from typing import Any, Literal, get_args
 
 import altair as alt
 
-# ---------- Semantic colors (mid tones: readable in light and dark) ----------
-# Contrast >= 3:1 against the app's light (#ffffff) and dark (#11171c) backgrounds.
-POSITIVE = "#00A972"  # greenColor
-NEGATIVE = "#FF3621"  # redColor
-# Amber of the traffic light (gauge_chart). The yellowColor of config.toml (#ffc107) doesn't
-# reach 3:1 on a light background; this is the lightest yellow that does.
-WARNING = "#C28800"
-NEUTRAL = "#838C93"  # mid gray: readable on the light and the dark background
+from grapharium.themes import DEFAULT_THEME, load_theme
+from grapharium.themes._base import Theme, as_color, as_palette
 
-# ---------- Palettes (copied from config.toml) ----------
-# Those of [theme.light]: the notebook theme is the light version. In [theme.dark] each one
-# has its dark version (Streamlit picks it on its own according to the app's mode).
-# chartCategoricalColors
-CATEGORICAL = [
-    "#2272b4", "#ff725c", "#efb118", "#a463f2",
-    "#3ca951", "#ff8ab7", "#6cc5b0", "#97bbf5"
-]
-# chartSequentialColors: light gray -> blue. In [theme.dark] it goes from almost black to
-# light blue so that low values blend into the dark background.
-SEQUENTIAL = [
-    "#F0F0F0", "#D9E2E9", "#C2D4E3", "#ABC6DC", "#94B8D5",
-    "#7EAACF", "#679CC8", "#508EC1", "#3980BB", "#2272B4"
-]
+# Theme in use (set_theme). The colors below are its values, and set_palette can change them.
+_active: Theme = load_theme(DEFAULT_THEME)
 
-# chartDivergingColors: blue (low values) -> salmon (high values)
-DIVERGING = [
-    "#2272B4", "#508EC1", "#7EAACF", "#ABC6DC", "#D9E2E9",
-    "#F2E2E0", "#F5C6BF", "#F8AA9E", "#FC8E7D", "#FF725C"
-]
+# ---------- Semantic colors ----------
+POSITIVE = _active.positive
+NEGATIVE = _active.negative
+WARNING = _active.warning  # amber of the traffic light (gauge_chart)
+NEUTRAL = _active.neutral
+
+# ---------- Palettes ----------
+CATEGORICAL = list(_active.categorical)
+SEQUENTIAL = list(_active.sequential)
+DIVERGING = list(_active.diverging)
 
 # Text ON bars (not on the app's background, so they don't need to be mid tones).
 # text_color_on picks one or the other depending on the color of the bar.
@@ -75,15 +64,12 @@ TEXT_ON_DARK_FILL = "#FFFFFF"
 # track): white, like the text on dark bars.
 HALO = "#FFFFFF"
 
-GRID = "#E4E8EC"  # light gray, for the grid in notebooks
+GRID = _active.grid  # only in the package theme: in Streamlit, the app's
+TEXT = _active.text  # title, axes and legend; None = NEUTRAL
+FONT = _active.font
 
-# Background of the charts in notebooks: the backgroundColor of [theme.light] in config.toml.
-# The notebook theme is the light version (GRID, light palettes); without a background of
-# their own, charts in a dark-mode notebook sit on black and can't be read. Not used in
-# Streamlit (its theme leaves the background transparent).
-NOTEBOOK_BACKGROUND = "#FFFFFF"
-# The one the theme applies right now (set by enable_theme); None = transparent
-_background: str | None = NOTEBOOK_BACKGROUND
+# Background the theme applies right now (set_theme, enable_theme); None = transparent
+_background: str | None = _active.background
 
 # ---------- Style of the value axis grid lines ----------
 # Applied in core.value_axis (on the axis itself, not in the theme's config) so that it also
@@ -112,7 +98,6 @@ LINE_DASHES: dict[str, list[int]] = {
     "dashdot": [6, 3, 1, 3],
 }
 
-FONT = "sans-serif"  # the theme's font: the system's default sans-serif
 THEME_NAME = "grapharium"
 
 
@@ -221,34 +206,6 @@ def dark_text_threshold(*palettes: Sequence[str]) -> float:
 # Threshold of the theme's palettes. set_palette() recomputes it (if you change a palette).
 DARK_TEXT_LUMINANCE = dark_text_threshold(SEQUENTIAL, DIVERGING, CATEGORICAL)
 
-# Values when the package is imported, to go back to them with reset_palette().
-_DEFAULT_PALETTE: dict[str, list[str] | str] = {
-    "categorical": list(CATEGORICAL),
-    "sequential": list(SEQUENTIAL),
-    "diverging": list(DIVERGING),
-    "positive": POSITIVE,
-    "negative": NEGATIVE,
-    "warning": WARNING,
-    "neutral": NEUTRAL,
-}
-
-_HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
-
-
-def _as_color(value: object, name: str) -> str:
-    """Validates a single color: only "#rrggbb" (the format APCA can read)."""
-    if not isinstance(value, str) or not _HEX_COLOR.match(value):
-        raise ValueError(f'{name} must be a color like "#RRGGBB", got {value!r}')
-    return value
-
-
-def _as_palette(value: object, name: str) -> list[str]:
-    """Validates a palette: at least 2 "#rrggbb" colors."""
-    colors = [] if isinstance(value, str) or not isinstance(value, Sequence) else list(value)
-    if len(colors) < 2:
-        raise ValueError(f"{name} must be a list of at least 2 colors, got {value!r}")
-    return [_as_color(color, f"{name}[{i}]") for i, color in enumerate(colors)]
-
 
 def set_palette(
     *,
@@ -261,16 +218,16 @@ def set_palette(
     neutral: str | None = None,
 ) -> None:
     """
-    Changes the theme's colors for the charts built from now on.
+    Changes the colors of the active theme for the charts built from now on.
 
     Only what is passed changes; the rest stays as it is. Colors are written as "#rrggbb" and
     palettes are lists of at least 2. If any value is invalid nothing changes (everything is
     validated before applying). There is no need to call enable_theme() again: new charts
     already come out with the new colors.
 
-    Important in Streamlit: the app's theme (gallery/.streamlit/config.toml) overrides the
-    color *scales*, so `categorical`, `sequential` and `diverging` only show in notebooks; to
-    change them in the app, edit chartCategoricalColors, chartSequentialColors and
+    Important in Streamlit: the app's theme (gallery/.streamlit/config.toml) sets the color
+    *scales*, so `categorical`, `sequential` and `diverging` only show in notebooks; to change
+    them in the app, edit chartCategoricalColors, chartSequentialColors and
     chartDivergingColors in that file. The semantic colors (`positive`, `negative`, `warning`,
     `neutral`) are written on the mark by the chart, so those do change in both places.
 
@@ -283,7 +240,8 @@ def set_palette(
         zone of the traffic light).
     negative : semantic red (decreases, the low end, the bad zone).
     warning : semantic amber (the middle zone of the traffic light).
-    neutral : gray of the tracks, the reference lines and the bars without emphasis.
+    neutral : gray of the tracks, the reference lines and the bars without emphasis (and of the
+        title, the axes and the legend, if the theme has no `text` color of its own).
 
     Semantic colors should be mid tones: Streamlit's theme doesn't replace them, so the same
     color has to read well on the light and the dark background.
@@ -295,9 +253,9 @@ def set_palette(
               "neutral": neutral}
     # Validate before touching anything, so that a call with a mistyped color doesn't leave the
     # theme half changed
-    checked_palettes = {name: _as_palette(value, name)
+    checked_palettes = {name: as_palette(value, name)
                         for name, (value, _) in palettes.items() if value is not None}
-    checked_colors = {name: _as_color(value, name)
+    checked_colors = {name: as_color(value, name)
                       for name, value in colors.items() if value is not None}
 
     for name, colors_ in checked_palettes.items():
@@ -313,8 +271,10 @@ def set_palette(
 
 
 def reset_palette() -> None:
-    """Goes back to the colors the package ships with (undoes set_palette)."""
-    set_palette(**_DEFAULT_PALETTE)  # type: ignore[arg-type]
+    """Goes back to the colors of the active theme (undoes set_palette)."""
+    set_palette(categorical=_active.categorical, sequential=_active.sequential,
+                diverging=_active.diverging, positive=_active.positive,
+                negative=_active.negative, warning=_active.warning, neutral=_active.neutral)
 
 
 def set_grid_style(style: GridStyle) -> None:
@@ -530,7 +490,8 @@ def own_color(value: str | None, default: str, name: str) -> str:
 
 @alt.theme.register(THEME_NAME, enable=False)
 def _theme() -> alt.theme.ThemeConfig:
-    """Notebook theme that imitates the look of the Streamlit app (light mode)."""
+    """Altair theme with the values of the package theme in use."""
+    text = TEXT or NEUTRAL
     return {
         "config": {
             "font": FONT,
@@ -548,15 +509,15 @@ def _theme() -> alt.theme.ThemeConfig:
             "axis": {
                 "domain": False,
                 "ticks": False,
-                "labelColor": NEUTRAL,
-                "titleColor": NEUTRAL,
+                "labelColor": text,
+                "titleColor": text,
                 "titleFontWeight": "normal",
                 "gridColor": GRID,
                 "labelFontSize": 12,
                 "titleFontSize": 12,
             },
-            "legend": {"labelColor": NEUTRAL, "titleColor": NEUTRAL, "labelFontSize": 12},
-            "title": {"anchor": "start", "fontSize": 16, "fontWeight": 600, "color": NEUTRAL},
+            "legend": {"labelColor": text, "titleColor": text, "labelFontSize": 12},
+            "title": {"anchor": "start", "fontSize": 16, "fontWeight": 600, "color": text},
         }
     }
 
@@ -644,13 +605,19 @@ def _setup_notebook_renderer() -> None:
     alt.renderers.enable(name, **options)
 
 
-def enable_theme(background: str | None = NOTEBOOK_BACKGROUND) -> None:
-    """
-    Enables the package's theme (useful in notebooks; not needed in Streamlit).
+def active_background() -> str:
+    """Background of the active theme (not the one passed to enable_theme)."""
+    return _active.background
 
-    background : CSS background color of the charts ("white", "#f7f7f7"...). White by default
-        (NOTEBOOK_BACKGROUND), so they read the same with the notebook in light or dark mode.
-        None = transparent (takes the notebook's background).
+
+def enable_theme(background: str | None = "theme") -> None:
+    """
+    Enables the package's theme (useful in notebooks; not needed in Streamlit): the light one,
+    or the last one chosen with set_theme.
+
+    background : CSS background color of the charts ("white", "#f7f7f7"...). "theme" (default)
+        = that of the theme (white in the light one), so they read the same with the notebook
+        in light or dark mode. None = transparent (takes the notebook's background).
 
     It also makes Altair's HTML renderer (Jupyter's) load Vega-Lite NOTEBOOK_VEGALITE_VERSION,
     the same as Streamlit: with the one Altair pins, the tooltips of the nearest hover come out
@@ -660,9 +627,77 @@ def enable_theme(background: str | None = NOTEBOOK_BACKGROUND) -> None:
     """
     if background is not None and (not isinstance(background, str)
                                    or not background.strip()):
-        raise ValueError("background must be a CSS color (e.g. '#ffffff' or 'white') "
+        raise ValueError("background must be a CSS color (e.g. '#ffffff' or 'white'), 'theme' "
                          f"or None for transparent; got {background!r}.")
     global _background
-    _background = background
+    _background = active_background() if background == "theme" else background
     alt.theme.enable(THEME_NAME)
     _setup_notebook_renderer()
+
+
+# What set_theme changes in this module, besides the palettes (lists, changed in place)
+_THEME_VARIABLES = ("_active", "_background", "POSITIVE", "NEGATIVE", "WARNING", "NEUTRAL",
+                    "GRID", "TEXT", "FONT", "DARK_TEXT_LUMINANCE")
+
+
+class _ThemeContext:
+    """What set_theme returns: used in a `with`, on exit it goes back to what there was before
+    the call (theme, set_palette changes, background and Altair theme)."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._variables = {name: globals()[name] for name in _THEME_VARIABLES}
+        self._palettes = [(palette, list(palette))
+                          for palette in (CATEGORICAL, SEQUENTIAL, DIVERGING)]
+        self._altair = alt.theme.active, dict(alt.theme.options)
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, *exc: object) -> None:
+        globals().update(self._variables)
+        for palette, colors in self._palettes:
+            palette[:] = colors
+        name, options = self._altair
+        alt.theme.enable(name, **options)
+
+    def __repr__(self) -> str:
+        return f"set_theme({self._name!r})"
+
+    def _ipython_display_(self) -> None:
+        """Nothing: set_theme as the last line of a cell shows no output."""
+
+
+def set_theme(name: str) -> _ThemeContext:
+    """
+    Changes the theme (palettes, semantic colors, grid, background, text and font) in notebooks
+    and in the exported images.
+
+        gph.set_theme("dark")           # from now on
+        gph.set_theme("light")          # back to the default one
+
+        with gph.set_theme("dark"):     # only inside the block
+            gph.save_image(gph.bar_chart(df), "sales.png")
+
+    name : "light" (default), "dark", "nord", "solarized_light", "colorblind"... (all of them:
+        available_themes()).
+
+    It enables the theme like enable_theme(), so there is no need to call both, and it undoes
+    the changes of set_palette(): to adjust a color of the theme, call set_palette() afterwards.
+
+    Build the charts after choosing the theme (in the `with`, inside the block): the palettes,
+    the grid and the background are applied when the chart is drawn, but the semantic colors are
+    written when it is built. In a notebook, a chart is drawn at the end of the cell: inside a
+    `with`, show it with display(chart).
+
+    In Streamlit it isn't needed: the charts already follow the light/dark mode of the app. If
+    it is called there, the charts take this theme and stop following it. The value applies to
+    the whole process, so what one session changes is seen by all.
+    """
+    theme = load_theme(name)
+    previous = _ThemeContext(name)
+    global _active, GRID, TEXT, FONT
+    _active, GRID, TEXT, FONT = theme, theme.grid, theme.text, theme.font
+    reset_palette()
+    enable_theme()
+    return previous
