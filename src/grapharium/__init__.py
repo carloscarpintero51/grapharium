@@ -75,7 +75,7 @@ from grapharium.ranking import (
 )
 from grapharium.themes import available_themes
 
-__version__ = "0.4.2"  # the version of the package: pyproject.toml reads it from here
+__version__ = "0.5.0"  # the version of the package: pyproject.toml reads it from here
 
 __all__ = [
     "RefLine", "available_themes", "bar_chart", "bipolar_bar_chart", "bubble_map_chart", "bump_chart", "boxplot_chart", "choropleth_chart", "cluster_chart", "confusion_matrix_chart", "connection_map_chart", "donut_chart", "dual_axis_chart", "forecast_chart",
