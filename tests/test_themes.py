@@ -4,6 +4,7 @@ Themes: what every file of grapharium/themes/ must meet, set_theme and its use i
 The rules (contrast, palettes, font) run on their own for each theme in the folder.
 """
 
+import importlib.util
 import json
 from itertools import combinations
 from pathlib import Path
@@ -18,7 +19,8 @@ from grapharium.core import theme
 from grapharium.themes import load_theme
 from grapharium.themes._base import Theme
 
-CONFIG = Path(__file__).parents[1] / "gallery" / ".streamlit" / "config.toml"
+ROOT = Path(__file__).parents[1]
+CONFIG = ROOT / "gallery" / ".streamlit" / "config.toml"
 THEMES = gph.available_themes()
 _DF = pd.DataFrame({"category": ["a", "b"], "value": [1.0, 2.0]})
 _COLORS = {"background": "#101010", "grid": "#303030", "categorical": ["#ff0000", "#00ff00"],
@@ -118,6 +120,25 @@ def test_font_ends_in_a_generic_one(name):
     assert last in {"sans-serif", "serif", "monospace"}
 
 
+@pytest.mark.parametrize("name", THEMES)
+def test_theme_is_in_the_docs(name):
+    # Drawn with: python scripts/preview_theme.py <name>
+    assert (ROOT / "docs" / "themes" / f"{name}.png").is_file()
+    assert f"(themes/{name}.png)" in (ROOT / "docs" / "themes.md").read_text(encoding="utf-8")
+    assert f"| `{name}`" in (ROOT / "docs" / "theme.md").read_text(encoding="utf-8")
+
+
+def test_preview_script():
+    spec = importlib.util.spec_from_file_location("preview_theme",
+                                                  ROOT / "scripts" / "preview_theme.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    image = script.preview("dark")
+    assert image.width > image.height > 0
+    assert "#{:02x}{:02x}{:02x}".format(*image.getpixel((0, 0))) == load_theme("dark").background
+    assert theme.active_background() == "#FFFFFF"  # it leaves the theme as it was
+
+
 # Severe color blindness, on linear RGB: Machado, Oliveira and Fernandes (2009), severity 1
 _VISIONS = {
     "normal": np.eye(3),
@@ -193,7 +214,7 @@ def test_set_theme_changes_the_whole_config():
 
 def test_set_theme_rejects_unknown_names():
     before = _config()
-    with pytest.raises(ValueError, match=r"'dark', 'light'.*got 'drak'"):
+    with pytest.raises(ValueError, match=r"'dark'.*'light'.*got 'drak'"):
         gph.set_theme("drak")
     with pytest.raises(ValueError):
         gph.set_theme("_base")  # not a theme

@@ -206,6 +206,7 @@ To try the charts on your own data without writing code, use the
 - [docs/colors.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/colors.md): theme, palettes and semantic colors.
 - [docs/theme.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/theme.md): theme options (light and dark, background, grid style, hover,
   reference line strokes, renderer).
+- [docs/themes.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/themes.md): the themes, with an image of each one, and how to add yours.
 
 ## Credits
 

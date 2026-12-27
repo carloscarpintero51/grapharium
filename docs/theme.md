@@ -84,7 +84,8 @@ name of the theme. What it can set (`Theme`, in `themes/_base.py`):
 
 The font has to be installed on the system: the package doesn't download it. Font sizes aren't
 part of the theme. `tests/test_themes.py` checks every theme of the folder: contrast of the
-marks, the text and the grid, order of the sequential palette and font.
+marks, the text and the grid, order of the sequential palette and font. The image of each theme
+and how to propose a new one are in [themes.md](themes.md).
 
 ## 4. Background
 
