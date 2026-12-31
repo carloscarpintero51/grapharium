@@ -36,6 +36,7 @@ from grapharium.core.legend import (
     GRADIENT_WIDTH_SHARE,
     SPACED_LABELS,
     LegendPosition,
+    center_legend,
     check_legend_position,
     is_horizontal,
 )
@@ -204,7 +205,8 @@ def heatmap_chart(
     legend_format : d3 format of the legend numbers. None = Vega's automatic format.
     show_legend : shows the color legend.
     legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
-        "left". At the top and bottom the gradient is horizontal.
+        "left". At the top and bottom the gradient is horizontal and, with square_cells, centered
+        on the matrix.
     shape : shape of the cells: "square" (rectangles that fill the cell) or "circle" (one
         circle per cell, the size of the shortest side). "circle" doesn't support
         x_bins / y_bins.
@@ -328,7 +330,11 @@ def heatmap_chart(
                     **text_position)
         )
 
-    return finalize(alt.layer(*layers), width=width, height=height, title=title)
+    chart = finalize(alt.layer(*layers), width=width, height=height, title=title)
+    # Square cells: the matrix is centered in the width, and the legend goes with it. Otherwise the
+    # cells fill the width and the legend is aligned to their left edge, as in the other charts
+    centered = square is not None and show_legend and is_horizontal(legend_position)
+    return center_legend(chart) if centered else chart
 
 
 def _validate(

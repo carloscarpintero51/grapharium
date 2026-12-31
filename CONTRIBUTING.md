@@ -161,7 +161,8 @@ Every chart with `show_legend` also has `legend_position` (`core.legend.LegendPo
 to `POSITIONS` in `tests/test_legend.py`. In a chart with a figure centered in the width (donut,
 ROC, precision-recall, prediction error) the legend goes next to the figure: at the sides the
 chart places it, and at the top and bottom `core.legend.center_legend` centers it and
-`core.legend.legend_columns` wraps it.
+`core.legend.legend_columns` wraps it. A heatmap with square cells (and the confusion matrix) only
+centers it at the top and bottom.
 
 ## Definition of done (per chart)
 
