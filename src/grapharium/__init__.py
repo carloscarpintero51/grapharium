@@ -3,7 +3,7 @@ grapharium: show your data in one line of code. Interactive Altair charts for St
 Jupyter.
 
     import grapharium as gph
-    gph.enable_theme()          # only in notebooks (or gph.set_theme("dark"))
+    gph.set_theme()             # only in notebooks (or gph.set_theme("dark"))
     chart = gph.line_chart(df, ...)
     gph.save_image(chart, "chart.png")  # export to SVG, PNG or JPEG
     gph.with_renderer(chart, "svg")     # force SVG or canvas (by default, based on the data)
@@ -13,7 +13,6 @@ Each new chart is re-exported here so it can be imported from the root of the pa
 
 from grapharium.core import (
     RefLine,
-    enable_theme,
     reset_palette,
     save_image,
     set_grid_style,
@@ -82,7 +81,6 @@ __all__ = [
     "geo_lines",
     "point_map_chart",
     "dumbbell_chart",
-    "enable_theme",
     "reset_palette", "save_image",
     "extremes_line_chart", "feature_importance_chart", "gantt_chart", "gauge_chart",
     "grouped_bar_chart", "heatmap_chart", "histogram_boxplot_chart", "histogram_chart", "isotype_chart", "kpi_donut_chart", "learning_curve_chart",

@@ -56,13 +56,13 @@ st.altair_chart(gph.line_chart(df, x="month", y="sales"))
 
 # Notebook (white background even if the notebook is in dark mode;
 # background=None leaves it transparent)
-gph.enable_theme()
+gph.set_theme()
 gph.line_chart(df, x="month", y="sales")
 
 # Theme for notebooks and exported images: "light" (default), "dark", "nord",
 # "solarized_light" or "colorblind"
 # (in Streamlit the charts already follow the app's light/dark mode)
-gph.set_theme("dark")
+gph.set_theme("dark")  # set_theme("dark", background=None): transparent in notebooks
 with gph.set_theme("light"):  # only inside the block
     gph.save_image(gph.line_chart(df, x="month", y="sales"), "sales.png")
 
@@ -136,7 +136,7 @@ st.download_button("Download PNG", gph.to_image(chart, "png"), "sales.png")
 | `scale` | `2` | multiplies the pixels of the PNG/JPEG (doesn't affect SVG) |
 | `background` | that of the theme (white in `light`) | CSS color; `None` = transparent (SVG and PNG only) |
 | `quality` | `90` | JPEG quality (1-100) |
-| `theme` | `True` | applies the package theme (that of `set_theme`) even if `enable_theme()` wasn't called |
+| `theme` | `True` | applies the package theme even if `set_theme()` wasn't called |
 
 The image is static: it shows the initial state of the chart (no tooltip, hover, click or
 zoom). The theme font is only used if it is installed on the system.

@@ -38,7 +38,6 @@ from grapharium.core.layout import (
 from grapharium.core.reference import RefLine, ref_line_layers
 from grapharium.core.theme import (
     GridStyle,
-    enable_theme,
     reset_palette,
     set_grid_style,
     set_hover,
@@ -49,7 +48,7 @@ from grapharium.core.theme import (
 __all__ = [
     "CANVAS_MIN_ROWS", "CHART_PADDING", "EXPORT_WIDTH", "ImageFormat", "NO_PADDING", "PLAIN_DRAG", "SHIFT_DRAG", "ChartWidth", "GridStyle",
     "LineDash", "Orientation", "Palette", "PointShape", "RefLine", "Renderer", "ValueFormat", "add_params", "approx_text_len",
-    "build_tooltip", "click_radius", "click_selection", "data_rows", "enable_theme", "escape_field", "finalize",
+    "build_tooltip", "click_radius", "click_selection", "data_rows", "escape_field", "finalize",
     "format_value", "get_renderer",
     "grid_kwargs", "hover_selection", "legend_selection", "ref_line_layers", "reset_palette",
     "save_image", "scale_selection",

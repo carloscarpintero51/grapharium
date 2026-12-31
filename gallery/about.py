@@ -199,7 +199,7 @@ with jupyter:
 import grapharium as gph
 from altair.datasets import data
 
-gph.enable_theme()  # the package colors, once per notebook
+gph.set_theme()  # the package colors, once per notebook
 gph.line_chart(data.stocks(), x="date", y="price", series="symbol")""",
         language="python",
     )

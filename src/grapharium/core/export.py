@@ -10,8 +10,8 @@ What it solves compared with Altair's chart.save():
 
 - Width: the charts use width="container", which means nothing in an image (Vega falls
   back to 300 px). Here it is replaced by a fixed width.
-- Theme: the package's theme is applied even if enable_theme() wasn't called.
-- Background: the notebook's one can be transparent (enable_theme); here the default is that of
+- Theme: the package's theme is applied even if set_theme() wasn't called.
+- Background: the notebook's one can be transparent (set_theme); here the default is that of
   the theme, white in the light one (JPEG doesn't support transparency).
 - Resolution: `scale` multiplies the pixels of the PNG/JPEG so it looks sharp.
 
