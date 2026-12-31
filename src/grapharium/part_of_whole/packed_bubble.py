@@ -34,6 +34,7 @@ from grapharium.core import (
     hover_selection,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -91,6 +92,7 @@ def packed_bubble_chart(
     label: BubbleLabel | None = "share",
     style: BubbleStyle = "soft",
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     gap: int = 4,
     palette: Palette | None = None,
@@ -133,7 +135,9 @@ def packed_bubble_chart(
         Circles that are too small get no text (it is in the tooltip).
     style : "soft" (pastel fill and text of the same color, darker) or "solid" (fill in the
         palette color and white or dark text depending on the contrast).
-    show_legend : shows the color legend at the top left. Useful when the text is not the name.
+    show_legend : shows the color legend. Useful when the text is not the name.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     legend_highlight : clicking the legend highlights that category and dims the others
         (shift+click for several; double click clears). Only with the legend.
     gap : separation between circles (px).
@@ -145,6 +149,7 @@ def packed_bubble_chart(
         missing ones, in gray; only with a categorical scale).
     reverse_palette : reverses the order of the colors (of the custom palette or the theme's).
     """
+    check_legend_position("packed_bubble_chart", legend_position)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     _validate(label, style, gap)
     canvas_w = width if isinstance(width, int) else _CONTAINER_WIDTH
@@ -176,7 +181,7 @@ def packed_bubble_chart(
         color=alt.Color(
             f"{b.SERIES}:N", sort=order, title=None,
             # symbolOpacity: otherwise, the legend inherits the layer's opacity of 0
-            legend=alt.Legend(orient="top", symbolType="circle", symbolOpacity=1)
+            legend=alt.Legend(orient=legend_position, symbolType="circle", symbolOpacity=1)
             if show_legend else None,
             scale=alt.Scale(**palette_kwargs) if palette_kwargs else alt.Undefined,
         ),

@@ -42,6 +42,7 @@ from grapharium.core import (
 from grapharium.core import theme
 from grapharium.core.bins import bin_format, bin_index, bin_layout, width_layout
 from grapharium.core.formatting import Palette
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -138,6 +139,7 @@ def histogram_chart(
     reverse_palette: bool = False,
     color_midpoint: float | None = None,
     show_legend: bool = True,
+    legend_position: LegendPosition | None = None,
     legend_highlight: bool = True,
     show_labels: bool = False,
     max_labels: int | None = None,
@@ -274,8 +276,10 @@ def histogram_chart(
     reverse_palette : reverses the order of the palette colors.
     color_midpoint : value of x that gets the central color of the diverging palette.
         None = the center of the range of the bins. Only with color_scheme="diverging".
-    show_legend : shows the legend of the series on the right. Without `series` (or with a
-        gradient) there is no legend.
+    show_legend : shows the legend of the series (or of the `threshold`). Without them (or
+        with a gradient) there is no legend.
+    legend_position : side of the chart for the legend: "top", "bottom", "left" or "right".
+        None = on the right with `series`, at the top with `threshold`.
     legend_highlight : clicking the legend highlights that series (bars and curve) and dims
         the others (shift+click for several; double click clears). Only with `series`.
     show_labels : writes the height above each bar (with `value_format`): that of the whole
@@ -312,6 +316,8 @@ def histogram_chart(
     another column to show. No horizontal version and no logarithmic scale. Out of scope:
     cumulative histogram, bars of several series side by side and bins of variable width.
     """
+    if legend_position is not None:
+        check_legend_position("histogram_chart", legend_position)
     _validate(display, curve, stat, series_mode, color_scheme, bins, bin_width,
               bin_spacing, corner_radius, opacity, series, selection_name, kde_bandwidth, max_labels,
               threshold, over_threshold, threshold_labels, threshold_color)
@@ -365,14 +371,16 @@ def histogram_chart(
                   title=x_title, axis=x_axis, scale=alt.Scale(zero=False))
 
     series_legend = (
-        alt.Legend(orient="right", symbolType="square" if show_bars else "stroke")
+        alt.Legend(orient=legend_position or "right",
+                   symbolType="square" if show_bars else "stroke")
         if series and show_legend and not gradient else None
     )
     if sides is None:
         color = _color(color_scheme, series_order, palette, reverse_palette, domain_mid,
                        series_legend)
     else:
-        color = _threshold_color(sides, over_threshold, threshold_color, show_legend)
+        color = _threshold_color(sides, over_threshold, threshold_color, show_legend,
+                                 legend_position or "top")
     # The same color in the other layers without asking for a legend (alt.Undefined):
     # Vega-Lite merges the legends of the layers and a legend=None would remove the bars' one
     plain_series = alt.Color(
@@ -835,6 +843,7 @@ def _color(
 
 def _threshold_color(
     sides: list[str], over: str, custom: str | None, show_legend: bool,
+    legend_position: LegendPosition,
 ) -> alt.Color:
     """
     Color of the bars with a threshold: gray below and, above, the custom color or the
@@ -845,7 +854,8 @@ def _threshold_color(
     return alt.Color(
         field=_SIDE, type="nominal", title=None,
         scale=alt.Scale(domain=sides, range=[theme.NEUTRAL, over_color]),
-        legend=alt.Legend(orient="top", symbolType="square") if show_legend else None,
+        legend=(alt.Legend(orient=legend_position, symbolType="square")
+                if show_legend else None),
     )
 
 

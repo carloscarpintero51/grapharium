@@ -45,6 +45,7 @@ from grapharium.core import (
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
 from grapharium.core.labels import top_n_mask
+from grapharium.core.legend import LEGEND_POSITIONS, LegendPosition, legend_direction
 from grapharium.core.theme import palette_scale
 from grapharium.map import _geo
 from grapharium.map._geo import Region
@@ -54,13 +55,11 @@ from grapharium.map.bubble_map import (
     _DIM,
     _LAND_OPACITY,
     _LAT,
-    _LEGEND_POSITIONS,
     _LON,
     _REGION_NAME,
     _ROW,
     _SHOW_LABEL,
     BubbleColorScheme,
-    LegendPosition,
     _color_kind,
     _color_legend,
     _color_order,
@@ -253,7 +252,8 @@ def point_map_chart(
     show_legend : shows the color legend (with `color`).
     legend_highlight : with colors per group, clicking the legend highlights that group and dims
         the others (shift+click for several; double click clears).
-    legend_position : "right" (default; vertical) or "bottom" (horizontal, below the map).
+    legend_position : "right" (default) or "left" (vertical), or "bottom" or "top"
+        (horizontal).
     marker : shape of the marker: "circle" (default), "square", "diamond", "triangle-up",
         "triangle-down", "cross", "pin" (a drop with its tip at the place, as in web maps) or a
         custom SVG path (e.g. "M0,-1L1,1L-1,1Z"), with its center, the place, at (0, 0) and within
@@ -464,7 +464,7 @@ def _validate(
     """Parameter errors with a clear message (before Vega fails)."""
     choices = (("projection", projection, _PROJECTIONS),
                ("color_scheme", color_scheme, _COLOR_SCHEMES),
-               ("legend_position", legend_position, _LEGEND_POSITIONS))
+               ("legend_position", legend_position, LEGEND_POSITIONS))
     for param, given, options in choices:
         if given not in options:
             raise ValueError(f"{_NAME}: {param} must be one of {list(options)}; "
@@ -650,7 +650,7 @@ def _category_legend(
     place in the legend)."""
     kwargs: dict = {
         "orient": position,
-        "direction": "vertical" if position == "right" else "horizontal",
+        "direction": legend_direction(position),
         "symbolType": _PIN_LEGEND if marker == "pin" else marker,
         "symbolOpacity": opacity,
     }

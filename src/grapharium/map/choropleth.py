@@ -44,6 +44,14 @@ from grapharium.core import theme
 from grapharium.core.bins import bin_format, bin_index
 from grapharium.core.formatting import Palette
 from grapharium.core.labels import top_n_mask
+from grapharium.core.legend import (
+    GRADIENT_WIDTH_SHARE,
+    LEGEND_POSITIONS,
+    SPACED_LABELS,
+    LegendPosition,
+    is_horizontal,
+    legend_direction,
+)
 from grapharium.core.theme import palette_scale
 from grapharium.map import _geo
 from grapharium.map._geo import Region
@@ -57,7 +65,6 @@ Projection = Literal[
 ]
 MapColorScheme = Literal["auto", "sequential", "diverging"]
 Aggregate = Literal["mean", "sum", "median", "min", "max", "count"]
-LegendPosition = Literal["bottom", "right"]
 # Rectangle of the map in degrees: (west, south, east, north)
 Extent = tuple[float, float, float, float]
 # Range of the color scale: (start, end); None at one end = automatic
@@ -82,7 +89,6 @@ _PROJECTIONS = (
 _CONTINENTS = ("Africa", "Asia", "Europe", "North America", "Oceania", "South America")
 _COLOR_SCHEMES = ("auto", "sequential", "diverging")
 _AGGREGATES = ("mean", "sum", "median", "min", "max", "count")
-_LEGEND_POSITIONS = ("bottom", "right")
 
 # Extent of each continent (west, south, east, north). Without it, the map would fit everything it
 # draws, and some countries have territories far from their continent (France reaches French
@@ -102,14 +108,10 @@ _MISSING_OPACITY = 0.35  # gray of the regions without data (NEUTRAL with transp
 _HOVER_STROKE = 2  # thickness of the outline of the region under the cursor
 _LABEL_SIZE = 10  # size of the label text
 _NO_DATA = "No data"  # tooltip value of the regions without data
-# Length of the legend gradient: at the bottom, a fraction of the width; on the right, the height
-# minus the title (px, between these limits)
-_GRADIENT_WIDTH_SHARE = 0.35
+# Length of the legend gradient: horizontal, a fraction of the width (GRADIENT_WIDTH_SHARE);
+# vertical, the height minus the title (px, between these limits)
 _GRADIENT_MIN, _GRADIENT_MAX = 100, 300
 _LEGEND_TITLE_SPACE = 36
-# Horizontal gradient: Vega only hides the numbers that overlap, so the ones that barely fit
-# ("$100,000" every 68 px) would touch. This hides the ones that leave a smaller gap (px).
-_SPACED_LABELS = {"labelOverlap": "greedy", "labelSeparation": 10}
 _RESERVED = ("type", "geometry")  # keys of a GeoJSON Feature
 
 # Internal columns (prefixed so they don't clash with the user's)
@@ -265,8 +267,8 @@ def choropleth_chart(
     legend_format : d3 format of the legend numbers (and of the class limits). None = automatic
         (with classes, the decimals their limits need).
     show_legend : shows the color legend.
-    legend_position : "bottom" (default; horizontal, below the map) or "right" (vertical, on the
-        right).
+    legend_position : "bottom" (default) or "top" (horizontal), or "right" or "left"
+        (vertical).
     missing_color : CSS color of the regions without data. None = semi-transparent gray (readable
         on light and dark backgrounds).
     border_width : thickness of the white border between regions, in px (0 = no border; with many
@@ -446,7 +448,7 @@ def _validate(
     choices = (("projection", projection, _PROJECTIONS),
                ("aggregate", aggregate, _AGGREGATES),
                ("color_scheme", color_scheme, _COLOR_SCHEMES),
-               ("legend_position", legend_position, _LEGEND_POSITIONS))
+               ("legend_position", legend_position, LEGEND_POSITIONS))
     for param, given, options in choices:
         if given not in options:
             raise ValueError(f"{name}: {param} must be one of {list(options)}; "
@@ -797,16 +799,16 @@ def _legend(
     classes: _Classes | None,
 ) -> alt.Legend | None:
     """
-    Color legend: a gradient or, with classes, one box per class with its interval. At the bottom
-    it is horizontal; on the right, vertical (with the high classes at the top). The length of the
-    gradient is computed in Vega (width / height signals) because with width="container" the width
-    isn't known until it is drawn.
+    Color legend: a gradient or, with classes, one box per class with its interval. At the top
+    and bottom it is horizontal; at the sides, vertical (with the high classes at the top). The
+    length of the gradient is computed in Vega (width / height signals) because with
+    width="container" the width isn't known until it is drawn.
     """
     if not show:
         return None
-    horizontal = position == "bottom"
+    horizontal = is_horizontal(position)
     kwargs: dict = {"orient": position,
-                    "direction": "horizontal" if horizontal else "vertical"}
+                    "direction": legend_direction(position)}
     if classes is not None:
         order = list(range(classes.count))
         kwargs.update(
@@ -817,12 +819,12 @@ def _legend(
         return alt.Legend(**kwargs)
     if number_format:
         kwargs["format"] = number_format
-    length = (f"width * {_GRADIENT_WIDTH_SHARE}" if horizontal
+    length = (f"width * {GRADIENT_WIDTH_SHARE}" if horizontal
               else f"height - {_LEGEND_TITLE_SPACE}")
     kwargs["gradientLength"] = alt.expr(
         f"clamp({length}, {_GRADIENT_MIN}, {_GRADIENT_MAX})")
     if horizontal:
-        kwargs.update(_SPACED_LABELS)
+        kwargs.update(SPACED_LABELS)
     return alt.Legend(**kwargs)
 
 

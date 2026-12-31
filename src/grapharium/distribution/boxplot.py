@@ -46,6 +46,7 @@ from grapharium.core import (
 )
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -120,6 +121,7 @@ def boxplot_chart(
     show_mean: bool = False,
     show_labels: bool = False,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
     legend_zoom: bool = False,
     color_scheme: ColorScheme = "categorical",
@@ -214,9 +216,10 @@ def boxplot_chart(
     show_labels : writes the three statistics of the interquartile range (Q3, median and
         Q1) next to each box. With many boxes they overlap: better leave them in the
         tooltip.
-    show_legend : shows the legend at the top right, outside the data area (it doesn't
-        cover any box). With color_scheme="categorical" there is a legend only if there
-        is a `series`.
+    show_legend : shows the legend, outside the data area (it doesn't cover any box). With
+        color_scheme="categorical" there is a legend only if there is a `series`.
+    legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
+        "left".
     legend_highlight : clicking a series in the legend highlights it and dims the others;
         clicking another one highlights only that one, and a second click on the same one
         releases it (shift+click for several). A click on an empty space (the background,
@@ -255,6 +258,7 @@ def boxplot_chart(
     Out of scope: sorting the boxes by their median (they come in the order of `df`), the
     notches of the confidence interval and the logarithmic scale.
     """
+    check_legend_position("boxplot_chart", legend_position)
     _validate(whisker_range, points_position, color_scheme, iqr_factor, box_width,
               jitter, box_opacity, point_opacity)
     palette_scale(palette, diverging=color_scheme == "diverging")  # validates the palette
@@ -284,7 +288,7 @@ def boxplot_chart(
     )
 
     numeric_color = color_scheme != "categorical"
-    legend = _legend(show_legend, numeric_color, series, value_format)
+    legend = _legend(show_legend, legend_position, numeric_color, series, value_format)
     legend_zoom = bool(legend_zoom and series and legend is not None and not numeric_color)
     color = _color(color_scheme, series_order, palette, reverse_palette, color_midpoint,
                    color_title, legend, fixed_domain=legend_zoom)
@@ -672,11 +676,12 @@ def _value(
 
 
 def _legend(
-    show_legend: bool, numeric: bool, series: str | None, value_format: str,
+    show_legend: bool, position: LegendPosition, numeric: bool, series: str | None,
+    value_format: str,
 ) -> alt.Legend | None:
     """
-    Legend outside the data area, to the right and at the top (orient="right" aligns it
-    with the top edge), so it never covers a box. None = no legend, also when there is
+    Legend outside the data area, on the side given by `position` (at the sides, aligned with
+    the top edge), so it never covers a box. None = no legend, also when there is
     nothing to show (categorical colors without `series`).
     """
     if not show_legend or not (numeric or series):
@@ -685,8 +690,8 @@ def _legend(
         # It is drawn with symbols and not with a gradient: the legend joins several channels
         # (the stroke of the fill and of the border, the fill of the ticks) and Vega-Lite only
         # draws gradients for single-channel ones
-        return alt.Legend(orient="right", format=value_format)
-    return alt.Legend(orient="right", symbolType="circle")
+        return alt.Legend(orient=position, format=value_format)
+    return alt.Legend(orient=position, symbolType="circle")
 
 
 def _color(

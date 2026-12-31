@@ -32,6 +32,7 @@ from grapharium.core import (
     hover_selection,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.distribution import _bars as b
 
 # Data columns. "component" and "n_components" are the keys of the click event.
@@ -77,6 +78,7 @@ def pca_variance_chart(
     threshold: float | None = 0.9,
     show_labels: bool = False,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     corner_radius: float = 4,
     category_gap: float | None = None,
 ) -> alt.LayerChart:
@@ -140,8 +142,10 @@ def pca_variance_chart(
         between 0 and 1.
     show_labels : writes the explained variance above each bar (with the cumulative variance,
         except on PC1: it is the same value as its point).
-    show_legend : shows the legend (bars and cumulative variance) at the top. Only with the
-        cumulative variance: without it there is a single series.
+    show_legend : shows the legend (bars and cumulative variance). Only with the cumulative
+        variance: without it there is a single series.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     corner_radius : radius in px of the top corners of the bars (Vega caps it at half the width of
         the bar). 0 = square corners.
     category_gap : gap between bars, as a fraction of the space of each category: 0 = touching,
@@ -152,6 +156,7 @@ def pca_variance_chart(
     Order: components go from highest to lowest variance (PC1, PC2...), as the PCA gives them; bare
     values are drawn in the order received.
     """
+    check_legend_position("pca_variance_chart", legend_position)
     b.check_radius("pca_variance_chart", corner_radius)
     gap, size = b.gap_and_size("pca_variance_chart", category_gap, "vertical")
     if max_components is not None and max_components < 1:
@@ -190,7 +195,7 @@ def pca_variance_chart(
     opacity = b.bar_opacity(hover, click, None)
 
     domain = [_RATIO_LABEL, _CUMULATIVE_LABEL] if show_cumulative else [_RATIO_LABEL]
-    legend = (alt.Legend(orient="top", title=None, symbolType="circle")
+    legend = (alt.Legend(orient=legend_position, title=None, symbolType="circle")
               if show_legend and show_cumulative else None)
 
     def color(key: str) -> alt.Color:

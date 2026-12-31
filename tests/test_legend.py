@@ -8,6 +8,7 @@ doesn't catch it (it happened in boxplot and dual_axis). That's why the spec is 
 vl-convert and the legend is checked to be interactive.
 """
 
+import inspect
 import json
 import re
 
@@ -17,6 +18,7 @@ import pytest
 
 import grapharium as gph
 from grapharium.core import legend_selection
+from grapharium.core.legend import LEGEND_POSITIONS
 
 DF = pd.DataFrame({
     "month": ["Jan", "Jan", "Feb", "Feb", "Mar", "Mar"],
@@ -202,3 +204,122 @@ def test_show_legend_off(name):
     assert not any(_is_legend(p) for p in params)
     vlc = pytest.importorskip("vl_convert")
     assert not list(_legends(vlc.vegalite_to_vega(spec)))
+
+
+# ---------- legend_position ----------
+
+# Charts that place the legend with their own geometry: they don't have legend_position yet
+NO_POSITION = {"donut_chart", "precision_recall_chart", "prediction_error_chart",
+               "roc_curve_chart"}
+
+_BARS = dict(x="month", y="amount", series="kind")
+_PLACES = DF.assign(lon=[0, 10, 20, 30, 40, 50], lat=[0, 10, 20, 30, 40, 50])
+_SQUARE = {"type": "FeatureCollection", "features": [
+    {"type": "Feature", "properties": {"name": name}, "geometry": {
+        "type": "Polygon", "coordinates": [[[i, 0], [i, 1], [i + 1, 1], [i + 1, 0], [i, 0]]]}}
+    for i, name in enumerate(["Jan", "Feb", "Mar"])
+]}
+
+# Every chart with legend_position: its arguments and the position by default
+POSITIONS = {
+    "boxplot_chart": ((DF,), _BARS, "right"),
+    "bubble_map_chart": ((_PLACES, "amount"), dict(color="other", color_scheme="sequential"),
+                         "right"),
+    "bump_chart": ((DF,), dict(**_BARS, ranking="descending", show_legend=True), "top"),
+    "choropleth_chart": ((DF.iloc[::2],), dict(region="month", value="amount",
+                                               geography=_SQUARE), "bottom"),
+    "cluster_chart": ((DF, "kind"), dict(features=["amount", "other"]), "right"),
+    "confusion_matrix_chart": (([0, 1, 1, 0], [0, 1, 0, 0]), {}, "right"),
+    "connection_map_chart": ((_PLACES,), dict(series="kind", stop="month"), "right"),
+    "dual_axis_chart": ((DF.iloc[::2],), dict(x="month", y="amount", y2="other"), "top"),
+    "dumbbell_chart": ((DF,), _BARS, "top"),
+    "forecast_chart": ((pd.DataFrame({"t": [1, 2, 3], "a": [1, 2, None], "f": [None, None, 3]}),),
+                       dict(x="t", actual="a", forecast="f"), "top"),
+    "gantt_chart": ((_TASKS,), dict(color="team"), "top"),
+    "grouped_bar_chart": ((DF,), _BARS, "top"),
+    "heatmap_chart": ((DF,), dict(x="month", y="kind", value="amount"), "right"),
+    "histogram_chart": ((DF,), dict(x="amount", series="kind"), "right"),
+    "isotype_chart": ((DF,), _BARS, "top"),
+    "learning_curve_chart": (({"loss": [1.0, 0.6], "val_loss": [1.1, 0.8]},), {}, "top"),
+    "line_chart": ((DF,), _BARS, "top"),
+    "packed_bubble_chart": ((DF,), dict(x="kind", y="amount"), "top"),
+    "pca_variance_chart": (([0.6, 0.3, 0.1],), {}, "top"),
+    "percent_stacked_bar_chart": ((DF,), _BARS, "top"),
+    "point_map_chart": ((_PLACES,), dict(color="kind"), "right"),
+    "radar_chart": ((DF,), _BARS, "top-left"),
+    "scatter_chart": ((DF,), dict(x="amount", y="other", color="kind", size="amount"), "right"),
+    "stacked_bar_chart": ((DF,), _BARS, "top"),
+    "surface_map_chart": ((_PLACES,), dict(value="amount"), "right"),
+    "target_bar_chart": ((DF.iloc[::2].assign(goal=5),),
+                         dict(x="month", y="amount", target="goal"), "top"),
+    "treemap_chart": ((DF,), _BARS, "top"),
+    "waterfall_chart": ((DF.iloc[:2],), dict(x="kind", y="amount"), "top"),
+}
+
+
+def _positioned(name: str, **options) -> list[dict]:
+    """Legends of the chart compiled to Vega (with vl-convert)."""
+    vlc = pytest.importorskip("vl_convert")
+    args, kwargs, _ = POSITIONS[name]
+    return list(_legends(vlc.vegalite_to_vega(
+        getattr(gph, name)(*args, **kwargs, **options).to_dict())))
+
+
+def test_every_chart_with_a_legend_has_legend_position():
+    with_legend = {name for name in gph.__all__ if name.endswith("_chart")
+                   and "show_legend" in inspect.signature(getattr(gph, name)).parameters}
+    assert set(POSITIONS) == with_legend - NO_POSITION
+
+
+@pytest.mark.parametrize("name", POSITIONS)
+def test_legend_position(name):
+    clicks = {}
+    for position in (None, *LEGEND_POSITIONS):
+        legends = _positioned(name, **({"legend_position": position} if position else {}))
+        # Vega leaves out the orientation when it is its default one ("right")
+        orients = {legend.get("orient", "right") for legend in legends}
+        assert orients == {position or POSITIONS[name][2]}
+        clicks[position] = any(part.get("interactive") for legend in legends
+                               for part in legend.get("encode", {}).values())
+    assert len(set(clicks.values())) == 1  # the legend responds the same in every position
+
+
+@pytest.mark.parametrize("name", POSITIONS)
+def test_legend_position_invalid(name):
+    args, kwargs, _ = POSITIONS[name]
+    with pytest.raises(ValueError, match=rf"^{name}: legend_position must be one of"):
+        getattr(gph, name)(*args, **kwargs, legend_position="middle")
+
+
+def test_automatic_legend_position():
+    # bump: at the top with few series in color, on the right with many
+    many = pd.DataFrame([(m, f"S{i}", float(i)) for m in (1, 2) for i in range(8)],
+                        columns=["month", "kind", "amount"])
+    legend = _color_legend(gph.bump_chart(many, **_BARS, ranking="descending", show_legend=True))
+    assert legend["orient"] == "right"
+    # histogram: at the top with a threshold
+    assert _color_legend(gph.histogram_chart(DF, x="amount", threshold=6))["orient"] == "top"
+    side = gph.histogram_chart(DF, x="amount", threshold=6, legend_position="left")
+    assert _color_legend(side)["orient"] == "left"
+
+
+def _color_legend(chart) -> dict:
+    """First legend of the color channel in the layers of the chart."""
+    return next(legend for layer in chart.to_dict()["layer"]
+                if (legend := layer.get("encoding", {}).get("color", {}).get("legend")))
+
+
+@pytest.mark.parametrize("build", [
+    lambda df, **kw: gph.line_chart(df, x="other", y="amount", series="kind",
+                                    end_labels="series", **kw),
+    lambda df, **kw: gph.bump_chart(df, **_BARS, ranking="descending", show_legend=True, **kw),
+])
+def test_legend_on_the_right_leaves_room_for_the_end_labels(build):
+    # Vega doesn't count the names at the end of the lines: the legend was drawn over them
+    name = "A long series name"
+    df = DF.assign(kind=DF["kind"].replace("A", name))
+    legend = _color_legend(build(df, legend_position="right"))
+    assert legend["offset"] > 6 * len(name)
+    # At the top there is nothing to avoid; with zoom/pan the names go inside the data area
+    assert "offset" not in _color_legend(build(df, legend_position="top"))
+    assert "offset" not in _color_legend(build(df, legend_position="right", zoom=True))

@@ -47,6 +47,13 @@ from grapharium.core import (
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
 from grapharium.core.labels import top_n_mask
+from grapharium.core.legend import (
+    LEGEND_POSITIONS,
+    SPACED_LABELS,
+    LegendPosition,
+    is_horizontal,
+    legend_direction,
+)
 from grapharium.core.theme import palette_scale
 from grapharium.map import _geo
 from grapharium.map._geo import Region
@@ -54,7 +61,6 @@ from grapharium.map.choropleth import (
     _AGGREGATES,
     _CONTINENTS,
     _PROJECTIONS,
-    _SPACED_LABELS,
     Aggregate,
     ColorDomain,
     Continent,
@@ -71,11 +77,9 @@ from grapharium.map.choropleth import (
 )
 
 BubbleColorScheme = Literal["auto", "sequential", "diverging", "categorical", "single"]
-LegendPosition = Literal["right", "bottom"]
 
 _NAME = "bubble_map_chart"
 _COLOR_SCHEMES = ("auto", "sequential", "diverging", "categorical", "single")
-_LEGEND_POSITIONS = ("right", "bottom")
 
 _DIM = 0.15  # opacity of the dimmed bubbles (click or legend)
 _LAND_OPACITY = 0.2  # gray of the base map (NEUTRAL with transparency): light and dark
@@ -288,7 +292,8 @@ def bubble_map_chart(
     show_legend : shows the legends (size and color).
     legend_highlight : with colors per group, clicking the legend highlights that group and dims
         the others (shift+click for several; double click clears).
-    legend_position : "right" (default; vertical) or "bottom" (horizontal, below the map).
+    legend_position : "right" (default) or "left" (vertical), or "bottom" or "top"
+        (horizontal).
     size_range : minimum and maximum area of the bubbles in px²: 0 takes the minimum and the
         highest absolute value, the maximum (1600 ≈ 45 px in diameter).
     opacity : opacity of the bubbles (0-1): with overlapping bubbles, the ones below are still
@@ -580,7 +585,7 @@ def _validate(
     choices = (("projection", projection, _PROJECTIONS),
                ("aggregate", aggregate, _AGGREGATES),
                ("color_scheme", color_scheme, _COLOR_SCHEMES),
-               ("legend_position", legend_position, _LEGEND_POSITIONS))
+               ("legend_position", legend_position, LEGEND_POSITIONS))
     for param, given, options in choices:
         if given not in options:
             raise ValueError(f"{_NAME}: {param} must be one of {list(options)}; "
@@ -1044,7 +1049,7 @@ def _size_legend(
     fill = alt.expr("scale('color', datum.value)") if colored else theme.NEUTRAL
     kwargs: dict = {
         "orient": position,
-        "direction": "vertical" if position == "right" else "horizontal",
+        "direction": legend_direction(position),
         "symbolType": "circle", "symbolStrokeColor": theme.NEUTRAL,
         "symbolStrokeWidth": _BUBBLE_STROKE, "symbolFillColor": fill,
         "symbolOpacity": opacity,
@@ -1092,7 +1097,7 @@ def _size_legend_values(low: float, high: float) -> list[float]:
 def _category_legend(position: LegendPosition, opacity: float) -> alt.Legend:
     """Group legend: one circle per group, like the bubbles."""
     return alt.Legend(
-        orient=position, direction="vertical" if position == "right" else "horizontal",
+        orient=position, direction=legend_direction(position),
         symbolType="circle", symbolOpacity=opacity, symbolStrokeColor=theme.NEUTRAL,
         symbolStrokeWidth=_BUBBLE_STROKE,
     )
@@ -1101,9 +1106,9 @@ def _category_legend(position: LegendPosition, opacity: float) -> alt.Legend:
 def _color_legend(position: LegendPosition, number_format: str | None) -> alt.Legend:
     """Color legend (gradient), in the same position as the size one."""
     kwargs: dict = {"orient": position,
-                    "direction": "vertical" if position == "right" else "horizontal"}
-    if position == "bottom":
-        kwargs.update(_SPACED_LABELS)
+                    "direction": legend_direction(position)}
+    if is_horizontal(position):
+        kwargs.update(SPACED_LABELS)
     if number_format:
         kwargs["format"] = number_format
     return alt.Legend(**kwargs)

@@ -44,7 +44,7 @@ jupyter lab notebooks/           # notebooks (start with index.ipynb)
 ```
 src/grapharium/
   themes/          # light (default), dark, nord...: one file per theme, found by its file name
-  core/            # common building blocks: theme, layout, axes, interaction, labels, formatting, data, icons, export
+  core/            # common building blocks: theme, layout, axes, interaction, labels, legend, formatting, data, icons, export
   distribution/    # histogram, violin, boxplot, density
   correlation/     # scatter (with size, also bubble), heatmap
   ranking/         # bar, lollipop, dumbbell, isotype
@@ -155,6 +155,11 @@ Rules:
 
 Common options (only when the chart needs them): `show_labels` / `max_labels` (with
 `core.top_n_mask`), `auto_scale_y` (y axis without forcing 0), legend highlight, crosshair.
+
+Every chart with `show_legend` also has `legend_position` (`core.legend.LegendPosition`:
+`"top"`, `"bottom"`, `"left"` or `"right"`), checked with `check_legend_position`, and is added
+to `POSITIONS` in `tests/test_legend.py`. The charts that place the legend with their own
+geometry (donut, ROC, precision-recall, prediction error) don't have it yet.
 
 ## Definition of done (per chart)
 

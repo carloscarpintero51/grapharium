@@ -36,6 +36,7 @@ from grapharium.core import (
 )
 from grapharium.core import theme
 from grapharium.core.icons import ICON_NAMES, icon_path, parse_icons
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 
 # Pieces shared with the bar charts (category axis, long data, colors per series, opacity,
@@ -50,7 +51,7 @@ DumbbellShape = Literal[
     "tick",
 ]
 LineColor = Literal["neutral", "direction", "gradient"]
-LegendPosition = Literal["top", "inline"]
+DumbbellLegendPosition = LegendPosition | Literal["inline"]
 LabelMode = Literal["values", "difference"]
 
 _LINE_WIDTH = 2  # default thickness of the line that joins the dots (px)
@@ -114,7 +115,7 @@ def dumbbell_chart(
     line_color: LineColor = "neutral",
     line_width: float = _LINE_WIDTH,
     show_legend: bool = True,
-    legend_position: LegendPosition = "top",
+    legend_position: DumbbellLegendPosition = "top",
     legend_highlight: bool = True,
     orientation: Orientation = "horizontal",
     palette: Palette | None = None,
@@ -226,13 +227,13 @@ def dumbbell_chart(
         (5-8 px) shows the color better.
     show_legend : shows which color (and shape) each series is.
     legend_position : where the legend goes.
-        "top": Vega's legend, at the top.
+        "top" (default), "bottom", "left" or "right": Vega's legend, on that side.
         "inline": the name of each series written above its dot in the first row (or to the
         right, in vertical charts), in its color; it takes less room and is read without
         looking back and forth. With `diverging` it is always "inline".
     legend_highlight : clicking the legend highlights that series and dims the others
         (shift+click for several; double click clears). Only with `show_legend` and
-        legend_position="top" (and without `diverging`).
+        without "inline" (nor `diverging`).
     orientation : "horizontal" (default, the classic Cleveland dot plot: categories on the
         vertical axis, better with long names or many categories) or "vertical".
     palette : custom colors instead of the theme's palette: a Vega scheme by name
@@ -269,7 +270,7 @@ def dumbbell_chart(
     """
     _check_choice("sort", sort, get_args(DumbbellSort))
     _check_choice("line_color", line_color, get_args(LineColor))
-    _check_choice("legend_position", legend_position, get_args(LegendPosition))
+    check_legend_position("dumbbell_chart", legend_position, extra=("inline",))
     _check_choice("label_mode", label_mode, get_args(LabelMode))
     if diverging and isinstance(palette, Mapping):
         raise ValueError("dumbbell_chart: a palette dict {series: color} does not work "
@@ -314,9 +315,9 @@ def dumbbell_chart(
                                  labelPadding=_ICON_GAP + icon_size + _ICON_LABEL_GAP)
     value_channel = "x" if orientation == "horizontal" else "y"
     inline = show_legend and (legend_position == "inline" or diverging)
-    legend_top = show_legend and not inline
+    with_legend = show_legend and not inline
     hover, click, legend = b.selections(x, series, selection_name,
-                                        legend_highlight and legend_top)
+                                        legend_highlight and with_legend)
     scales = scale_selection(zoom, pan, encodings=[value_channel])
     clip = zoom or pan
 
@@ -338,7 +339,7 @@ def dumbbell_chart(
     color = _centered(_INDEX, center, alt.Color(
         f"{_INDEX if diverging else b.SERIES}:{color_type}", title=None,
         scale=alt.Scale(**scale_kwargs),
-        legend=_legend(legend_top, varied_shapes and not diverging),
+        legend=_legend(with_legend, legend_position, varied_shapes and not diverging),
     ))
 
     layers = []
@@ -360,7 +361,7 @@ def dumbbell_chart(
         point_enc["shape"] = alt.Shape(
             f"{b.SERIES}:N", title=None,
             scale=alt.Scale(domain=series_order, range=[shapes[s] for s in series_order]),
-            legend=_legend(legend_top and not diverging, True),
+            legend=_legend(with_legend, legend_position, True),
         )
     if isinstance(point_size, Mapping):
         point_enc["size"] = alt.Size(
@@ -597,12 +598,11 @@ def _color_scale(
     return kwargs
 
 
-def _legend(show: bool, shapes: bool) -> alt.Legend | None:
-    """Legend at the top; with shapes per series, each symbol has its own."""
+def _legend(show: bool, position: str, shapes: bool) -> alt.Legend | None:
+    """Legend on one side; with shapes per series, each symbol has its own."""
     if not show:
         return None
-    return alt.Legend(orient="top") if shapes else alt.Legend(orient="top",
-                                                              symbolType="circle")
+    return alt.Legend(orient=position, **({} if shapes else {"symbolType": "circle"}))
 
 
 def _center(series_order: list) -> float | None:

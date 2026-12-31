@@ -45,19 +45,18 @@ from grapharium.core import (
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
 from grapharium.core.labels import top_n_mask
+from grapharium.core.legend import LEGEND_POSITIONS, LegendPosition
 from grapharium.core.theme import palette_scale
 from grapharium.map import _geo
 from grapharium.map._geo import Region
 from grapharium.map.bubble_map import _validate_geo
 from grapharium.map.choropleth import (
     _COLOR_SCHEMES,
-    _LEGEND_POSITIONS,
     _PROJECTIONS,
     _RESERVED,
     ColorDomain,
     Extent,
     Geography,
-    LegendPosition,
     MapColorScheme,
     Projection,
     _classes,
@@ -215,7 +214,8 @@ def surface_map_chart(
     legend_format : d3 format of the class limits in the legend. None = automatic (the decimals
         needed by the limits or value_format).
     show_legend : shows the legend (one box per class).
-    legend_position : "right" (default; vertical, high classes at the top) or "bottom".
+    legend_position : "right" (default) or "left" (vertical, high classes at the top), or
+        "bottom" or "top" (horizontal).
     show_borders : draws the borders of the regions of `geography` on top.
     border_width : thickness of those borders, in px.
     show_points : draws the measured points (with their value in the tooltip), to see where the
@@ -409,7 +409,7 @@ def _validate(
                              "GeoJSON; rename it in the DataFrame.")
     choices = (("projection", projection, _PROJECTIONS),
                ("color_scheme", color_scheme, _COLOR_SCHEMES),
-               ("legend_position", legend_position, _LEGEND_POSITIONS))
+               ("legend_position", legend_position, LEGEND_POSITIONS))
     for param, given, options in choices:
         if given not in options:
             raise ValueError(f"{_NAME}: {param} must be one of {list(options)}; "

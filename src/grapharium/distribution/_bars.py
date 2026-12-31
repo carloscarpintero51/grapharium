@@ -23,6 +23,7 @@ from grapharium.core import (
     hover_selection,
     value_axis,
 )
+from grapharium.core.legend import LegendPosition
 
 # Opacities of the visual feedback
 DIM_LEGEND = 0.2  # series not chosen in the legend
@@ -350,10 +351,10 @@ def end_label(orientation: Orientation, positive: bool) -> dict:
 
 def color_encoding(
     series_order: list, legend: bool = True, fixed_domain: bool = False,
-    palette: dict | None = None,
+    palette: dict | None = None, legend_position: LegendPosition = "top",
 ) -> alt.Color:
     """
-    One color per series (the theme's categorical palette), legend at the top. Series i
+    One color per series (the theme's categorical palette), with its legend. Series i
     gets color i of the palette: the domain follows the order of series_order.
 
     fixed_domain : explicit domain (series_order). Needed when the legend filters the
@@ -367,7 +368,7 @@ def color_encoding(
         scale["domain"] = series_order
     return alt.Color(
         f"{SERIES}:N", sort=series_order, title=None,
-        legend=alt.Legend(orient="top", symbolType="circle") if legend else None,
+        legend=alt.Legend(orient=legend_position, symbolType="circle") if legend else None,
         scale=alt.Scale(**scale) if scale else alt.Undefined,
     )
 

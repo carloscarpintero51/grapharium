@@ -45,6 +45,7 @@ from grapharium.core import (
 )
 from grapharium.core import theme
 from grapharium.core.icons import parse_icons
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.evolution import _lines as ln
 
@@ -67,6 +68,7 @@ _CONTEXT_TEXT = (1.0, 1.0, 0.3)
 _ICON = (1.0, 1.0, 0.3)
 
 _TOP_LEGEND_MAX = 6  # more series in color: legend on the right
+_LEGEND_OFFSET = 18  # minimum px between the data area and the legend (Vega's default)
 _LABEL_GAP = 5  # px between the marker (or the icon) and the label
 _LABEL_FONT = 12
 _CHAR_PX = 7  # average width of a character of the names (to reserve their room)
@@ -136,6 +138,7 @@ def bump_chart(
     icon_side: IconSide = "both",
     icon_size: int = 22,
     show_legend: bool = False,
+    legend_position: LegendPosition | None = None,
     legend_highlight: bool = True,
     hover_highlight: bool = True,
 ) -> alt.LayerChart:
@@ -251,15 +254,19 @@ def bump_chart(
     icon_side : where the icons go: at the first point of each series ("left"), at the last
         one ("right"), at both ("both") or at all of them ("all"). They replace the marker.
     icon_size : side of the icons in px (images keep their aspect ratio).
-    show_legend : shows the legend of the series in color: at the top if there are up to 6,
-        on the right if there are more. Off by default: the names at the end of the lines
-        (end_labels) do that job.
+    show_legend : shows the legend of the series in color. Off by default: the names at the
+        end of the lines (end_labels) do that job.
+    legend_position : side of the chart for the legend: "top", "bottom", "left" or "right".
+        None = at the top if there are up to 6 series in color, on the right if there are more
+        (at the top and bottom the legend doesn't wrap).
     legend_highlight : with a legend, clicking a series highlights it and dims the others
         (shift+click for several; a second click or a click on an empty space clears).
     hover_highlight : when the cursor gets close to a line, highlights its series and dims the
         others (as when choosing it in the legend). False = the hover only enlarges the point
         and shows the tooltip.
     """
+    if legend_position is not None:
+        check_legend_position("bump_chart", legend_position)
     _check_choice("ranking", ranking, (None, "descending", "ascending"))
     _check_choice("interpolate", interpolate, ("bump", "linear", "monotone", "step"))
     _check_choice("end_labels", end_labels, (None, "right", "left", "both"))
@@ -286,8 +293,9 @@ def bump_chart(
     clip = zoom or pan  # with zoom/pan the marks leave the data area
     # With zoom/pan Vega-Lite clips all the marks to the data area: the names go inside, in a
     # margin reserved on each side (without zoom they go outside, like the axes)
-    room = _label_room(series_order, end_labels, radius, icon_size if icon_specs else 0,
-                       pad) if clip else None
+    names_room = _label_room(series_order, end_labels, radius,
+                             icon_size if icon_specs else 0, pad)
+    room = names_room if clip else None
     x_enc = _x_channel(kind, periods, x_title, show_x_grid, x_axis_format or date_fmt,
                        pad, room)
     y_enc = _y_channel(n_ranks, height, y_title, axis_format, show_value_axis, show_grid)
@@ -309,7 +317,8 @@ def bump_chart(
 
     color = alt.Color(
         f"{_SERIES}:N", sort=focus, title=None,
-        legend=_legend(show_legend, len(focus)),
+        legend=_legend(show_legend, legend_position, len(focus),
+                       None if clip else names_room),
         scale=alt.Scale(**{**palette_scale(palette, False, reverse_palette, domain=focus),
                            "domain": focus}),
     )
@@ -362,16 +371,25 @@ def bump_chart(
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 
 
-def _legend(show: bool, n_series: int) -> alt.Legend | None:
+def _legend(
+    show: bool, position: LegendPosition | None, n_series: int,
+    names_room: tuple[float, float] | None,
+) -> alt.Legend | None:
     """
-    Legend of the series in color: at the top if there are few; with more than
-    _TOP_LEGEND_MAX, on the right in a column (Vega doesn't split a top legend into rows: it
-    would overflow the width). show=False -> None.
+    Legend of the series in color, on the side given by `position`. None = at the top if there
+    are few; with more than _TOP_LEGEND_MAX, on the right in a column (Vega doesn't split a top
+    legend into rows: it would overflow the width). show=False -> None.
+    names_room: (left, right) px taken by the names of the series outside the data area.
     """
     if not show:
         return None
-    orient = "top" if n_series <= _TOP_LEGEND_MAX else "right"
-    return alt.Legend(orient=orient, symbolType="circle")
+    orient = position or ("top" if n_series <= _TOP_LEGEND_MAX else "right")
+    # The names outside the data area don't count when Vega places the legend: on their side,
+    # the legend goes after them
+    offset = {}
+    if names_room is not None and orient in ("left", "right"):
+        offset["offset"] = max(_LEGEND_OFFSET, names_room[orient == "right"])
+    return alt.Legend(orient=orient, symbolType="circle", **offset)
 
 
 def _check_choice(name: str, value: object, choices: tuple) -> None:

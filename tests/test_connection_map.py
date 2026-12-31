@@ -315,7 +315,7 @@ def test_extent_data_no_basemap_and_title():
 
 @pytest.mark.parametrize("kwargs, match", [
     ({"projection": "flat"}, "projection"),
-    ({"legend_position": "top"}, "legend_position"),
+    ({"legend_position": "middle"}, "legend_position"),
     ({"interpolate": "step"}, "interpolate"),
     ({"source": "stop", "target": "stop"}, "different"),
     ({"source": "stop", "target": "van", "path": "van"}, "don't combine"),

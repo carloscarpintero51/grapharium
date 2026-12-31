@@ -27,6 +27,7 @@ from grapharium.core import (
     hover_selection,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 
 # Pieces shared with the other bar charts (axes, orientation, opacity, hover strip). They live
 # in distribution because they were born with the bars by series.
@@ -89,6 +90,7 @@ def target_bar_chart(
     label_parts: tuple[LabelPart, ...] = ("value", "target", "percent"),
     percent_format: str = ".0%",
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     corner_radius: float = 4,
     category_gap: float | None = None,
@@ -175,8 +177,9 @@ def target_bar_chart(
         go on their own. Parts without data (NaN target) are left out.
     percent_format : d3 format of the percentage in the label and the tooltip
         (e.g. ".1%" -> 102.2%).
-    show_legend : shows the legend of the statuses (e.g. "Within limit" / "Over limit"), at the
-        top.
+    show_legend : shows the legend of the statuses (e.g. "Within limit" / "Over limit").
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     legend_highlight : clicking the legend highlights one status (e.g. "Over limit") and dims the
         other (double click clears). Only with `show_legend`.
     corner_radius : radius in px of the corners at the end of each bar (value and target) away
@@ -192,6 +195,7 @@ def target_bar_chart(
     over_color : same when it is exceeded. None = red with over_target="bad" and green with
         "good".
     """
+    check_legend_position("target_bar_chart", legend_position)
     b.check_radius("target_bar_chart", corner_radius)
     gap, _ = b.gap_and_size("target_bar_chart", category_gap, orientation)
     # With a gap of its own, the background bar fills the band and the value bar keeps its
@@ -251,7 +255,8 @@ def target_bar_chart(
             domain=[below_label, over_label],
             range=status_colors,
         ),
-        legend=alt.Legend(orient="top", symbolType="circle") if show_legend else None,
+        legend=(alt.Legend(orient=legend_position, symbolType="circle")
+                if show_legend else None),
     )
     # Thickness of the marks on the category axis ("height" in horizontal charts)
     size = "height" if orientation == "horizontal" else "width"

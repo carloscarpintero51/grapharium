@@ -162,7 +162,7 @@ def test_rows_without_color_are_dropped():
     assert [r["store"] for r in rows] == ["Seattle", "Atlanta", "Boston"]
 
 
-@pytest.mark.parametrize("position", ["right", "bottom"])
+@pytest.mark.parametrize("position", ["right", "bottom", "left", "top"])
 def test_show_legend_and_position(position):
     legend = _points_layer(_stores(color="format", legend_position=position))[
         "encoding"]["color"]["legend"]
@@ -349,7 +349,7 @@ def test_width_title_and_height():
     ({"show_labels": True, "label": None}, "show_labels"),
     ({"continent": "Europe"}, "continent"),
     ({"max_labels": -1}, "max_labels"),
-    ({"legend_position": "top"}, "legend_position"),
+    ({"legend_position": "middle"}, "legend_position"),
     ({"palette": "not-a-scheme", "color": "format"}, "palette"),
 ])
 def test_errors(kwargs, match):

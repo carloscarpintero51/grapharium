@@ -198,7 +198,7 @@ def test_no_palette_colors_in_the_marks():
     ({"color_domain": (1, 2, 3)}, "color_domain must be"),
     ({"projection": "flat"}, "projection must be"),
     ({"color_scheme": "categorical"}, "color_scheme must be"),
-    ({"legend_position": "top"}, "legend_position must be"),
+    ({"legend_position": "middle"}, "legend_position must be"),
     ({"border_width": -1}, "border_width must be"),
     ({"max_labels": -1}, "max_labels must be"),
     ({"extent": (5, 0, 1, 1)}, "extent must be"),

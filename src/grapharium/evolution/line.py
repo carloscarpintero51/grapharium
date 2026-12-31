@@ -33,6 +33,7 @@ from grapharium.core import (
     value_axis,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.evolution import _lines as ln
 
@@ -43,6 +44,9 @@ Interpolate = Literal["linear", "monotone", "step", "step-before", "step-after"]
 # Fill opacities
 _GRADIENT_TOP = 0.35  # opacity of the color at the top of the gradient (0 at the bottom)
 _SOLID_FILL = 0.15  # opacity of the solid fill
+_END_DX = 8  # px between the end of a line and its label
+_CHAR_PX = 6  # average width of a character of the end labels (to reserve their room)
+_LEGEND_GAP = 18  # px between the end labels and a legend on the right (Vega's default offset)
 _LABEL_GAP_PX = 13  # minimum separation between end labels (height of a line)
 
 # Internal columns (prefixed so they don't clash with the user's)
@@ -87,6 +91,7 @@ def line_chart(
     ref_lines: Sequence[RefLine | dict] | None = None,
     end_labels: EndLabels | None = None,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     legend_zoom: bool = False,
 ) -> alt.LayerChart:
@@ -186,7 +191,9 @@ def line_chart(
     end_labels : text at the end (on the right) of each line, at its last point with data: "value"
         (the last value), "series" (the name of the series: it can replace the legend) or "both".
         None = no text. If the last values are very close, the texts overlap.
-    show_legend : shows the legend (at the top left). Only with `series`.
+    show_legend : shows the legend. Only with `series`.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right". With many series use a side: at the top and bottom the legend doesn't wrap.
     legend_highlight : clicking the legend highlights that series and dims the others (shift+click
         for several; double click clears). Only with `series` and a legend.
     legend_zoom : clicking the legend leaves only that series (the others are hidden, not dimmed)
@@ -196,6 +203,7 @@ def line_chart(
         the series. Reference lines are not filtered (a horizontal one keeps its value within the
         axis). Only with `series` and a legend; it replaces legend_highlight.
     """
+    check_legend_position("line_chart", legend_position)
     if area not in (None, "gradient", "solid"):
         raise ValueError(f"line_chart: area must be None, 'gradient' or 'solid'; "
                          f"got {area!r}.")
@@ -250,7 +258,14 @@ def line_chart(
         # Same explicit domain in color and strokeDash: otherwise, Vega-Lite doesn't merge their
         # legends and two come out (one of colors and another of dashes in gray)
         color_scale = alt.Scale(**{**palette_kwargs, "domain": series_order})
-    legend_def = ln.series_legend(bool(series and show_legend), line_dash, line_width)
+    # The end labels stick out of the data area (with zoom/pan they are clipped to it) and Vega
+    # doesn't count them when placing the legend: on the right, it goes after the longest one
+    ends = points.groupby(ln.SERIES, sort=False).tail(1)
+    end_texts = [_end_text(s, v, end_labels, value_format)
+                 for s, v in zip(ends[ln.SERIES], ends[y])] if end_labels else []
+    offset = (_END_DX + _CHAR_PX * max(map(len, end_texts)) + _LEGEND_GAP
+              if end_texts and legend_position == "right" and not clip else None)
+    legend_def = ln.series_legend(legend_on, line_dash, line_width, legend_position, offset)
     color = alt.Color(f"{ln.SERIES}:N", sort=series_order, title=None, legend=legend_def,
                       scale=color_scale)
     dash = (
@@ -320,11 +335,8 @@ def line_chart(
     # 6. Texts: at the end of each line (in the color of its series) and of the reference
     #    lines. Above the data so they aren't covered.
     if end_labels:
-        last = points.groupby(ln.SERIES, sort=False).tail(1).copy()
-        last[_END_TEXT] = [
-            _end_text(s, v, end_labels, value_format)
-            for s, v in zip(last[ln.SERIES], last[y])
-        ]
+        last = ends.copy()
+        last[_END_TEXT] = end_texts
         values = data[y].dropna()
         low = float(values.min()) if len(values) else 0.0
         high = float(values.max()) if len(values) else 0.0
@@ -332,7 +344,7 @@ def line_chart(
             low, high = min(low, 0.0), max(high, 0.0)
         last[_END_Y] = _spread(last[y], (high - low) * _LABEL_GAP_PX / max(height, 1))
         layers.append(
-            by_legend(alt.Chart(last)).mark_text(align="left", dx=8, fontSize=11, clip=clip)
+            by_legend(alt.Chart(last)).mark_text(align="left", dx=_END_DX, fontSize=11, clip=clip)
             .encode(x=x_enc, y=y_channel(_END_Y), color=color, opacity=opacity(),
                     text=alt.Text(f"{_END_TEXT}:N"))
         )

@@ -170,6 +170,19 @@ with show_code():
         )
     )
 
+st.subheader("Legend position")
+st.caption(
+    "The legend on the right, in a column, next to the end of the lines. It also goes at the "
+    "bottom or on the left; a side suits many series, because a row of names doesn't wrap."
+)
+with show_code():
+    st.altair_chart(
+        gph.line_chart(
+            stocks, x="date", y="price", series="symbol", value_format="$,.2f",
+            legend_position="right", end_labels="value",
+        )
+    )
+
 st.subheader("Legend zoom")
 st.caption(
     "Click a stock in the legend to show only that line, with the y axis fitted to its "

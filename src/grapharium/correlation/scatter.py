@@ -38,6 +38,12 @@ from grapharium.core import (
 )
 from grapharium.core.formatting import Palette
 from grapharium.core import theme
+from grapharium.core.legend import (
+    SPACED_LABELS,
+    LegendPosition,
+    check_legend_position,
+    is_horizontal,
+)
 from grapharium.core.theme import palette_scale
 
 ColorScheme = Literal["auto", "categorical", "sequential", "diverging"]
@@ -107,6 +113,7 @@ def scatter_chart(
     filled: bool = True,
     opacity: float = 0.7,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
     legend_zoom: bool = False,
     ref_lines: Sequence[RefLine | dict] | None = None,
@@ -224,7 +231,9 @@ def scatter_chart(
     filled : filled markers (True) or only the outline (False), which makes overlapping
         points easier to see.
     opacity : opacity of the points (0-1). Below 1 it shows where they pile up.
-    show_legend : shows the legends (color and size), at the top right.
+    show_legend : shows the legends (color and size).
+    legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
+        "left".
     legend_highlight : clicking the color legend highlights that category and dims the others
         (shift+click for several; double click clears). Only with categorical colors and a
         legend.
@@ -248,6 +257,7 @@ def scatter_chart(
     No horizontal version: both axes are already numeric. No `series`: the groups are told
     apart with `color`.
     """
+    check_legend_position("scatter_chart", legend_position)
     _validate(color_scheme, show_labels, label, selection_name, brush_name, size_range,
               x_domain, y_domain)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
@@ -306,8 +316,8 @@ def scatter_chart(
 
     x_enc, y_enc = x_channel(x), y_channel(y)
     color_enc = _color_encoding(color, color_kind, color_order, color_scheme,
-                                color_midpoint, color_title, show_legend, legend_format,
-                                palette, reverse_palette, legend_zoom)
+                                color_midpoint, color_title, show_legend, legend_position,
+                                legend_format, palette, reverse_palette, legend_zoom)
     size_scale = {"range": list(size_range), "zero": False}
     if legend_zoom and size and len(data):
         # The legend filter would leave the size domain on the visible points and the bubbles would
@@ -317,7 +327,7 @@ def scatter_chart(
         alt.Size(field=escape_field(size), type="quantitative",
                  title=size if size_title is None else size_title,
                  scale=alt.Scale(**size_scale),
-                 legend=_legend(show_legend, legend_format))
+                 legend=_legend(show_legend, legend_position, legend_format))
         if size else alt.value(point_size)
     )
 
@@ -511,6 +521,7 @@ def _color_encoding(
     midpoint: float,
     title: str | None,
     show_legend: bool,
+    legend_position: LegendPosition,
     legend_format: str | None,
     palette: Palette | None,
     reverse: bool,
@@ -538,8 +549,8 @@ def _color_encoding(
         kwargs["scale"] = alt.Scale(**scale)
     if kind == "N":
         return alt.Color(type="nominal", sort=order,
-                         legend=_legend(show_legend, None), **kwargs)
-    kwargs["legend"] = _legend(show_legend, legend_format)
+                         legend=_legend(show_legend, legend_position, None), **kwargs)
+    kwargs["legend"] = _legend(show_legend, legend_position, legend_format)
     return alt.Color(type="quantitative", **kwargs)
 
 
@@ -549,11 +560,19 @@ def _log_grid_opacity() -> dict:
     return {"condition": {"test": _IS_POWER_OF_10, "value": 1}, "value": _LOG_MINOR_GRID}
 
 
-def _legend(show: bool, number_format: str | None) -> alt.Legend | None:
-    """Legend on the right (legends stack from the top). None = no legend."""
+def _legend(
+    show: bool, position: LegendPosition, number_format: str | None,
+) -> alt.Legend | None:
+    """
+    Legend on the side given by `position` (at the sides, legends stack from the top). None = no
+    legend.
+    """
     if not show:
         return None
-    return alt.Legend(orient="right", **({"format": number_format} if number_format else {}))
+    kwargs = {"format": number_format} if number_format else {}
+    if is_horizontal(position):
+        kwargs.update(SPACED_LABELS)
+    return alt.Legend(orient=position, **kwargs)
 
 
 def _scale(values: pd.Series, domain: AxisDomain | None, log: bool) -> alt.Scale:
