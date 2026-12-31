@@ -121,7 +121,7 @@ def confusion_matrix_chart(
         to the color of the cell, so it is readable in dark mode too.
     show_legend : shows the color legend.
     legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
-        "left". At the top and bottom it is centered on the matrix (with square_cells).
+        "left". At the top and bottom it is centered like the matrix (with square_cells).
     color_title : title of the legend (and of the value in the tooltip). None = "Count", or
         "% of actual" / "% of predicted" / "% of total" with normalize; "" = no title.
     palette : custom colors instead of the theme's sequential palette: a Vega scheme ("blues",

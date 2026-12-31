@@ -1,5 +1,8 @@
 """Smoke tests for heatmap_chart."""
 
+import re
+from xml.etree import ElementTree
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -216,21 +219,73 @@ def test_circles_fill_the_band():
     assert "bandwidth('x')" in cells["mark"]["size"]["expr"]
 
 
-def test_square_cells_shrink_and_center_the_band_ranges():
-    enc = _cells(_spec(square_cells=True))["encoding"]
-    side = "min(width / 2.95, height / 1.95)"  # 3 columns and 2 rows, minus the gap
-    margin = {"x": f"width / 2 - ({side}) * 2.95 / 2",
-              "y": f"height / 2 - ({side}) * 1.95 / 2"}
-    for channel, size in (("x", "width"), ("y", "height")):
-        scale = enc[channel]["scale"]
-        assert scale["rangeMin"]["expr"] == margin[channel]
-        assert scale["rangeMax"]["expr"] == f"{size} - ({margin[channel]})"
-        # the axis goes with the matrix: x with the vertical margin and y with the side one
-        other = "y" if channel == "x" else "x"
-        assert enc[channel]["axis"]["offset"]["expr"] == f"-({margin[other]})"
+def _square_box(spec: dict, width: float, height: float) -> dict:
+    """Start and end (px) of the matrix and position of the axes, for a size of the area."""
+    enc = _cells(spec)["encoding"]
+    names = {"max": max, "min": min, "width": width, "height": height}
+
+    def px(value: dict) -> float:
+        return eval(value["expr"], {"__builtins__": {}}, names)
+
+    return {c: (px(enc[c]["scale"]["rangeMin"]), px(enc[c]["scale"]["rangeMax"]),
+                px(enc[c]["axis"]["offset"])) for c in ("x", "y")}
+
+
+@pytest.mark.parametrize("position", ["top", "bottom"])
+@pytest.mark.parametrize("width, height", [(150, 300), (300, 300), (400, 120), (1400, 300)])
+def test_square_cells_shrink_and_center_the_band_ranges(width, height, position):
+    spec = _spec(square_cells=True, x_axis_position=position)
+    box = _square_box(spec, width, height)
+    (x0, x1, x_offset), (y0, y1, y_offset) = box["x"], box["y"]
+    assert 0 <= x0 < x1 <= width + 1e-6 and 0 <= y0 < y1 <= height + 1e-6
+    # 3 columns and 2 rows, minus the gap: the same side on both axes
+    assert (x1 - x0) / 2.95 == pytest.approx((y1 - y0) / 1.95)
+    # the axis goes with the matrix: y at its left and x above or below it
+    assert y_offset == pytest.approx(-x0)
+    assert x_offset == pytest.approx(-y0 if position == "top" else y1 - height)
+    if width == 1400:
+        assert x0 == pytest.approx(width - x1)  # room to spare: centered
+
+
+def test_square_cells_are_optional():
     # by default the bands fill the area and the axes go at the edge
     default = _cells(_spec())["encoding"]["x"]
     assert "rangeMin" not in default["scale"] and "offset" not in default["axis"]
+
+
+def _text_places(svg: str) -> dict[str, tuple[float, float]]:
+    """Position (px) of each text of the drawing: the sum of the translations of its groups."""
+    places = {}
+
+    def walk(node, x, y):
+        move = re.match(r"translate\(([^,]+),([^)]+)\)", node.get("transform", ""))
+        if move:
+            x, y = x + float(move[1]), y + float(move[2])
+        if node.tag.endswith("text") and node.text:
+            places[node.text] = (x, y)
+        for child in node:
+            walk(child, x, y)
+
+    walk(ElementTree.fromstring(svg), 0, 0)
+    return places
+
+
+@pytest.mark.parametrize("position", ["left", "right", "top"])
+@pytest.mark.parametrize("width", range(350, 651, 50))
+def test_square_cells_axis_title_is_not_cut(width, position):
+    """
+    With autosize "fit" Vega discounts the axes from the area only once, with a provisional size:
+    the matrix leaves them room so what sticks out doesn't depend on the size.
+    """
+    vlc = pytest.importorskip("vl_convert")
+    df = pd.DataFrame({"x": list("abcd") * 4, "value": range(16),
+                       "y": np.repeat(["A long class name", "B", "C", "D"], 4)})
+    spec = gph.heatmap_chart(df, square_cells=True, x_axis_position="top", x_title="Predicted",
+                             y_title="Actual", legend_position=position, height=300,
+                             width=width).to_dict()
+    spec["autosize"] = {"type": "fit", "contains": "padding"}  # as in Streamlit
+    places = _text_places(vlc.vegalite_to_svg(spec))
+    assert places["Actual"][0] > 0 and places["Predicted"][1] > 0
 
 
 def test_square_cells_need_categories_on_both_axes():
