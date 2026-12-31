@@ -49,6 +49,7 @@ from grapharium.core import (
     legend_selection,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -101,6 +102,7 @@ def treemap_chart(
     show_labels: bool = True,
     show_values: bool = True,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     legend_zoom: bool = False,
     gap: int = 2,
@@ -126,11 +128,11 @@ def treemap_chart(
     y : numeric column with the value (the area of the rectangle). Repeated rows (same series and
         category) are added up. Values <= 0 and NaN are dropped: they have no area.
     series : column with the group of each category (first level of the hierarchy). Each group
-        takes a contiguous block in a color of the categorical palette, with a legend at the top
-        left. None = a single level, all in the first color and without a legend.
+        takes a contiguous block in a color of the categorical palette, with a legend. None =
+        a single level, all in the first color and without a legend.
     width : "container" fits the container; an int sets the width in px. With "container" the
         layout is computed for 700 px and stretched to the real width.
-    height : height in px (of the rectangle area; the legend goes separately, above).
+    height : height in px (of the rectangle area; the legend goes separately, outside).
     title : chart title (None = no title).
     x_title : name of the categories in the tooltip. None = the name of the column.
     y_title : name of the value in the tooltip. None = the name of the column.
@@ -150,6 +152,8 @@ def treemap_chart(
         (long names are cut with "…").
     show_values : with show_labels, also writes the value below the name, if it fits.
     show_legend : shows the color legend (only with `series`).
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     legend_highlight : clicking the legend highlights that series and dims the others (shift+click
         for several; double click clears). Only with `series` and the legend.
     legend_zoom : clicking the legend leaves only that group, which takes the whole canvas with its
@@ -170,6 +174,7 @@ def treemap_chart(
         ones, in gray).
     reverse_palette : reverses the order of the colors (of the custom palette or the theme's).
     """
+    check_legend_position("treemap_chart", legend_position)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     _validate(layout, gap, corner_radius)
     canvas_w = width if isinstance(width, int) else _CONTAINER_WIDTH
@@ -205,7 +210,8 @@ def treemap_chart(
     }
     # With legend_zoom, fixed domain: otherwise, the legend would keep only the chosen group
     color = b.color_encoding(series_order, legend=bool(series) and show_legend,
-                             fixed_domain=legend_zoom, palette=palette_kwargs)
+                             fixed_domain=legend_zoom, palette=palette_kwargs,
+                             legend_position=legend_position)
 
     def by_legend(chart: alt.Chart) -> alt.Chart:
         """

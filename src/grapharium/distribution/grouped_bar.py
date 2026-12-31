@@ -14,6 +14,7 @@ from grapharium.core import (
     top_n_mask,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -45,6 +46,7 @@ def grouped_bar_chart(
     show_labels: bool = False,
     max_labels: int | None = None,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     legend_zoom: bool = False,
     corner_radius: float = 4,
@@ -104,7 +106,10 @@ def grouped_bar_chart(
         right; on the other side if it is negative).
     max_labels : with show_labels, labels only the n bars with the highest |value|.
         None = all of them.
-    show_legend : shows the legend of the series (at the top). Only with `series`.
+    show_legend : shows the legend of the series. Only with `series`.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right". With many series use a side: at the top and bottom the legend
+        doesn't wrap.
     legend_highlight : clicking the legend highlights that series and dims the others
         (shift+click for several; double click clears). Only with `series` and
         `show_legend`.
@@ -134,6 +139,7 @@ def grouped_bar_chart(
     reverse_palette : reverses the order of the colors (of the custom palette or the
         theme's).
     """
+    check_legend_position("grouped_bar_chart", legend_position)
     b.check_radius("grouped_bar_chart", corner_radius)
     b.check_gap("grouped_bar_chart", "category_gap", category_gap)
     b.check_gap("grouped_bar_chart", "bar_gap", bar_gap)
@@ -190,7 +196,8 @@ def grouped_bar_chart(
         # Without series, a custom palette gives the color of all the bars (the first one)
         encoding["color"] = b.color_encoding(series_order, legend=bool(series) and show_legend,
                                              fixed_domain=legend_zoom,
-                                             palette=palette_kwargs)
+                                             palette=palette_kwargs,
+                                             legend_position=legend_position)
 
     # Positive and negative bars in separate layers to round the end away from 0
     # (cornerRadiusEnd always rounds the same side, also in the negative ones).

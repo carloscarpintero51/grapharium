@@ -17,6 +17,7 @@ import pandas as pd
 
 from grapharium.core import ChartWidth, ValueFormat, format_value
 from grapharium.core.formatting import Palette
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.correlation.heatmap import AxisPosition, heatmap_chart
 
 # Class labels: list, tuple, numpy array, or pandas Series or Index
@@ -53,6 +54,7 @@ def confusion_matrix_chart(
     selection_name: str | None = None,
     show_labels: bool = True,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     color_title: str | None = None,
     palette: Palette | None = None,
     reverse_palette: bool = False,
@@ -117,7 +119,9 @@ def confusion_matrix_chart(
         = no selection.
     show_labels : writes the value in each cell. The text color (light or dark) is chosen according
         to the color of the cell, so it is readable in dark mode too.
-    show_legend : shows the color legend on the right.
+    show_legend : shows the color legend.
+    legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
+        "left".
     color_title : title of the legend (and of the value in the tooltip). None = "Count", or
         "% of actual" / "% of predicted" / "% of total" with normalize; "" = no title.
     palette : custom colors instead of the theme's sequential palette: a Vega scheme ("blues",
@@ -134,6 +138,7 @@ def confusion_matrix_chart(
     No zoom or pan (the axes are categories), no value axis (the value is the color) and no
     tooltip_fields: the input is labels, not a DataFrame with more columns.
     """
+    check_legend_position("confusion_matrix_chart", legend_position)
     _validate(normalize)
     actual, predicted = _as_labels(y_true, "y_true"), _as_labels(y_pred, "y_pred")
     if len(actual) != len(predicted):
@@ -160,7 +165,8 @@ def confusion_matrix_chart(
         color_scheme="sequential", palette=palette, reverse_palette=reverse_palette,
         color_domain=(0, 1) if normalize else (0, None),
         color_title=color_title, legend_format=".0%" if normalize else None,
-        show_legend=show_legend, square_cells=square_cells, cell_padding=cell_padding,
+        show_legend=show_legend, legend_position=legend_position,
+        square_cells=square_cells, cell_padding=cell_padding,
         corner_radius=corner_radius, x_axis_position=x_axis_position,
         x_label_angle=x_label_angle, show_labels=show_labels,
     )

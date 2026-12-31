@@ -21,6 +21,7 @@ axis_format, show_value_axis and show_grid.
 """
 
 import math
+from typing import Literal
 
 import altair as alt
 import pandas as pd
@@ -39,6 +40,7 @@ from grapharium.core import (
     hover_selection,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -96,6 +98,7 @@ def radar_chart(
     fill: bool = True,
     fill_opacity: float = 0.15,
     show_legend: bool = True,
+    legend_position: LegendPosition | Literal["top-left"] = "top-left",
     legend_highlight: bool = True,
     palette: Palette | None = None,
     reverse_palette: bool = False,
@@ -172,7 +175,9 @@ def radar_chart(
     fill : fills each polygon with its color, semi-transparent.
     fill_opacity : opacity of the fill (0-1). With several series, keep it low so they can be
         seen through each other.
-    show_legend : shows the legend of the series in the top left corner (only with `series`).
+    show_legend : shows the legend of the series (only with `series`).
+    legend_position : "top-left" (default) = inside the chart, in the corner the polygon leaves
+        free. Or a side, outside the chart: "top", "bottom", "left" or "right".
     legend_highlight : clicking the legend highlights that series and dims the others
         (shift+click for several; clicking an empty part of the chart clears). Only with the
         legend.
@@ -187,6 +192,7 @@ def radar_chart(
     No zoom or pan: the axes are not Cartesian scales you can move along, and the radius
     already goes from `min_value` to `max_value`.
     """
+    check_legend_position("radar_chart", legend_position, extra=("top-left",))
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     _validate(rings, marker_size, line_width, fill_opacity)
     data, axes, series_order = _prepare(df, x, y, series)
@@ -216,7 +222,7 @@ def radar_chart(
     # The click only dims polygons when it selects a whole series: without `series` it picks an
     # axis, and a line takes the opacity of its first vertex
     opacity = _series_opacity(click if series else None, legend_param)
-    legend_def = _legend(series, show_legend)
+    legend_def = _legend(series, show_legend, legend_position)
     color = _color(series_order, legend_def, palette_kwargs)
 
     layers: list[alt.Chart] = []
@@ -459,12 +465,12 @@ def _fill_expr() -> alt.ExprRef:
     return alt.ExprRef(f"scale('color', datum['{b.SERIES}'])")
 
 
-def _legend(series: str | None, show_legend: bool) -> alt.Legend | None:
-    """Legend of the series in the top left corner (inside the chart)."""
+def _legend(series: str | None, show_legend: bool, position: str) -> alt.Legend | None:
+    """Legend of the series: "top-left" (inside the chart) or on a side (outside)."""
     if not series or not show_legend:
         return None
     # symbolOpacity: the layer that creates it is invisible and the legend would inherit its opacity
-    return alt.Legend(orient="top-left", symbolType="circle", symbolOpacity=1)
+    return alt.Legend(orient=position, symbolType="circle", symbolOpacity=1)
 
 
 def _series_opacity(click: alt.Parameter | None, legend: alt.Parameter | None,

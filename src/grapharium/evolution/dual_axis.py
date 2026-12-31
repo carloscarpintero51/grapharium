@@ -35,6 +35,7 @@ from grapharium.core import (
     value_axis,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 from grapharium.evolution import _lines as ln
@@ -86,6 +87,7 @@ def dual_axis_chart(
     category_gap: float | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     palette: Palette | None = None,
     reverse_palette: bool = False,
@@ -183,7 +185,9 @@ def dual_axis_chart(
         color, e.g. RefLine("mean", series="temp_max") is the mean of that line on the right axis;
         without `series`, against the left axis and in gray. Vertical (axis="x"): an event at a
         value of x. See core.RefLine.
-    show_legend : shows the legend (at the top left).
+    show_legend : shows the legend.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     legend_highlight : clicking a series in the legend highlights it and dims the other one;
         clicking the other one switches to it, and a second click on the same one releases it. A
         click on an empty space (next to the legend) or inside the data area clears the selection
@@ -202,6 +206,7 @@ def dual_axis_chart(
     if y_mark not in ("line", "bar"):
         raise ValueError(f"dual_axis_chart: y_mark must be 'line' or 'bar'; got {y_mark!r}.")
     bars = y_mark == "bar"
+    check_legend_position("dual_axis_chart", legend_position)
     b.check_radius("dual_axis_chart", corner_radius)
     _, size = b.gap_and_size("dual_axis_chart", category_gap, "vertical")
 
@@ -261,7 +266,7 @@ def dual_axis_chart(
     # The reference lines of each series read theirs from this scale (core.theme.scale_color).
     # Same domain in color and strokeDash: a single legend.
     colors = [theme.scale_color(name) for name in names]
-    legend_def = ln.series_legend(show_legend, line_dash, line_width)
+    legend_def = ln.series_legend(show_legend, line_dash, line_width, legend_position)
     color = alt.Color(f"{ln.SERIES}:N", title=None, legend=legend_def,
                       scale=alt.Scale(**{**palette_kwargs, "domain": names}))
     dash = alt.Undefined

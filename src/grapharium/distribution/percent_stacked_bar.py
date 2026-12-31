@@ -7,6 +7,7 @@ import pandas as pd
 
 from grapharium.core import ChartWidth, Orientation, Palette, ValueFormat, finalize
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -38,6 +39,7 @@ def percent_stacked_bar_chart(
     show_labels: bool = False,
     min_label_share: float = 0.05,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     corner_radius: float = 4,
     category_gap: float | None = None,
@@ -97,7 +99,10 @@ def percent_stacked_bar_chart(
     min_label_share : with show_labels, only the segments of at least this share are labeled
         (0.05 = 5%); the text doesn't fit in thinner ones. In horizontal charts the text
         takes its width within the segment: you may want to increase it (e.g. 0.08).
-    show_legend : shows the legend of the series (at the top). Only with `series`.
+    show_legend : shows the legend of the series. Only with `series`.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right". With many series use a side: at the top and bottom the legend
+        doesn't wrap.
     legend_highlight : clicking the legend highlights that series and dims the others
         (shift+click for several; double click clears). Only with `series` and
         `show_legend`.
@@ -120,6 +125,7 @@ def percent_stacked_bar_chart(
     reverse_palette : reverses the order of the colors (of the custom palette or the
         theme's).
     """
+    check_legend_position("percent_stacked_bar_chart", legend_position)
     b.check_radius("percent_stacked_bar_chart", corner_radius)
     gap, size = b.gap_and_size("percent_stacked_bar_chart", category_gap, orientation)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
@@ -152,7 +158,8 @@ def percent_stacked_bar_chart(
     # Always with a palette color (also with a single series, without a legend) to know which
     # color each label sits on
     encoding["color"] = b.color_encoding(series_order, legend=bool(series) and show_legend,
-                                         palette=palette_kwargs)
+                                         palette=palette_kwargs,
+                                         legend_position=legend_position)
     layers = b.segment_layers(data, encoding, legend, orientation, corner_radius, size)
 
     if show_labels:

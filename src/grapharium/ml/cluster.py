@@ -27,6 +27,7 @@ import pandas as pd
 from grapharium.core import ChartWidth, ValueFormat, build_tooltip, escape_field
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.correlation.scatter import scatter_chart
 
 Projection = Literal["auto", "pca", "none"]
@@ -86,6 +87,7 @@ def cluster_chart(
     filled: bool = True,
     opacity: float = 0.7,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
     show_centroids: bool = True,
     centroid_size: int = 320,
@@ -173,6 +175,8 @@ def cluster_chart(
     filled : filled markers (True) or only the outline (False).
     opacity : opacity of the points (0-1).
     show_legend : shows the legend of the clusters.
+    legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
+        "left".
     legend_highlight : clicking the legend highlights that cluster and dims the others (shift+click
         for several; double click clears).
     show_centroids : draws the centroid of each cluster (the mean of its points in the chart) as a
@@ -193,6 +197,7 @@ def cluster_chart(
     No tooltip with the original variables by default: with many of them it doesn't fit;
     `tooltip_fields` picks which ones.
     """
+    check_legend_position("cluster_chart", legend_position)
     if projection not in _PROJECTIONS:
         raise ValueError(f"cluster_chart: projection must be one of {list(_PROJECTIONS)}; "
                          f"got {projection!r}.")
@@ -238,7 +243,7 @@ def cluster_chart(
         pan=pan, color_scheme="categorical", palette=palette,
         color_title="Cluster" if color_title is None else color_title, point_shape=point_shape, point_size=point_size,
         filled=filled, opacity=opacity, show_legend=show_legend,
-        legend_highlight=legend_highlight, show_labels=show_labels,
+        legend_position=legend_position, legend_highlight=legend_highlight, show_labels=show_labels,
         max_labels=max_labels,
     )
 

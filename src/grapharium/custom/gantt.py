@@ -34,6 +34,7 @@ from grapharium.core import (
 )
 from grapharium.core import theme
 from grapharium.core.icons import icon_path
+from grapharium.core.legend import LegendPosition, check_legend_position, is_horizontal
 from grapharium.core.theme import palette_scale
 
 # Measurements (px)
@@ -134,6 +135,7 @@ def gantt_chart(
     show_grid: bool = True,
     grid_lines: GridLines = "both",
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     legend_zoom: bool = False,
     tooltip_fields: list[str] | None = None,
@@ -216,6 +218,8 @@ def gantt_chart(
     grid_lines : which grid lines are visible (with show_grid=True): "both", "vertical" (one per
         tick of the date axis) or "horizontal" (the separators between rows).
     show_legend : shows the legend of `color`.
+    legend_position : side of the chart for the legend: "top" (default, above the date axis),
+        "bottom", "left" or "right".
     legend_highlight : clicking the legend highlights the tasks of that group and dims the others
         (shift+click for several; double click clears). Only with `color` and `show_legend`.
     legend_zoom : clicking the legend leaves only the tasks of that group (the others are hidden,
@@ -252,6 +256,7 @@ def gantt_chart(
     color_field = color if has_color else theme.THEME_COLOR
     color_key = f"datum[{_js(color_field)}]"
 
+    check_legend_position("gantt_chart", legend_position)
     if grid_lines not in ("both", "vertical", "horizontal"):
         raise ValueError(
             f"grid_lines must be 'both', 'vertical' or 'horizontal'; got {grid_lines!r}")
@@ -305,7 +310,8 @@ def gantt_chart(
     color_enc = alt.Color(
         f"{escape_field(color_field)}:N", title=None,
         sort=None if "domain" in scale or not has_color else groups,
-        legend=_legend(scale.get("domain", groups)) if with_legend else None,
+        legend=(_legend(scale.get("domain", groups), legend_position)
+                if with_legend else None),
         scale=alt.Scale(**scale) if scale else alt.Undefined,
     )
     tooltip = build_tooltip(_tooltip(task, row, row_title, color, progress, date_format),
@@ -622,12 +628,13 @@ def _first_seen(values: pd.Series) -> list:
     return list(dict.fromkeys(values.dropna()))
 
 
-def _legend(groups: list) -> alt.Legend:
-    """Horizontal legend at the top, above the date axis."""
-    return alt.Legend(
-        orient="top", direction="horizontal", symbolType="circle", symbolSize=90,
-        labelFontSize=11, columns=max(1, len(groups)), columnPadding=16,
-    )
+def _legend(groups: list, position: LegendPosition) -> alt.Legend:
+    """Legend in a single row (at the top, above the date axis, or at the bottom) or, at the
+    sides, in a column."""
+    layout = (dict(direction="horizontal", columns=max(1, len(groups)), columnPadding=16)
+              if is_horizontal(position) else dict(direction="vertical", columns=1))
+    return alt.Legend(orient=position, symbolType="circle", symbolSize=90, labelFontSize=11,
+                      **layout)
 
 
 def _color_scale(palette, groups: list, legend_zoom: bool) -> dict:

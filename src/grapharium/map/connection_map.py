@@ -48,6 +48,7 @@ from grapharium.core import (
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
 from grapharium.core.labels import top_n_mask
+from grapharium.core.legend import LEGEND_POSITIONS, LegendPosition, legend_direction
 from grapharium.core.theme import palette_scale
 from grapharium.map import _geo
 from grapharium.map._geo import Region
@@ -74,11 +75,9 @@ from grapharium.map.choropleth import (
     _typed_fields,
 )
 
-LegendPosition = Literal["right", "bottom"]
 LineInterpolate = Literal["linear", "catmull-rom", "basis"]
 
 _NAME = "connection_map_chart"
-_LEGEND_POSITIONS = ("right", "bottom")
 _INTERPOLATIONS = ("linear", "catmull-rom", "basis")
 
 _DIM = 0.15  # opacity of the dimmed routes (click or legend)
@@ -263,7 +262,8 @@ def connection_map_chart(
     show_legend : shows the legend of the series (with `series`).
     legend_highlight : with `series`, clicking the legend highlights that series and dims the
         others (shift+click for several; double click clears).
-    legend_position : "right" (default; vertical) or "bottom" (horizontal, below the map).
+    legend_position : "right" (default) or "left" (vertical), or "bottom" or "top"
+        (horizontal).
     interpolate : how the stops are joined:
         "linear" (default): straight stretches on screen;
         "catmull-rom": a smooth curve that goes through each stop;
@@ -507,7 +507,7 @@ def _validate(
 ) -> None:
     """Parameter errors with a clear message (before Vega fails)."""
     choices = (("projection", projection, _PROJECTIONS),
-               ("legend_position", legend_position, _LEGEND_POSITIONS),
+               ("legend_position", legend_position, LEGEND_POSITIONS),
                ("interpolate", interpolate, _INTERPOLATIONS))
     for param, given, options in choices:
         if given not in options:
@@ -935,5 +935,5 @@ def _tooltip(
 def _series_legend(position: LegendPosition) -> alt.Legend:
     """Series legend: one stroke per series, like the lines."""
     return alt.Legend(orient=position,
-                      direction="vertical" if position == "right" else "horizontal",
+                      direction=legend_direction(position),
                       symbolType="stroke", symbolStrokeWidth=3)

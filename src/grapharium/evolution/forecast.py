@@ -33,6 +33,7 @@ from grapharium.core import (
     value_axis,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.evolution import _lines as ln
 from grapharium.evolution.line import Interpolate
@@ -95,6 +96,7 @@ def forecast_chart(
     reverse_palette: bool = False,
     ref_lines: Sequence[RefLine | dict] | None = None,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
 ) -> alt.LayerChart:
     """
     Forecast: the actual series, the forecast and its confidence intervals, e.g. the sales of the
@@ -196,9 +198,11 @@ def forecast_chart(
     ref_lines : reference lines (list of core.RefLine or dicts with its fields): horizontal at a
         value of y (a target, a capacity) or a statistic ("mean"... of all the lines or of one with
         `series`, e.g. RefLine("max", series="Actual")), or vertical at a value of x.
-    show_legend : shows the legend (at the top), with the dash of each line. Only with more than
-        one line.
+    show_legend : shows the legend, with the dash of each line. Only with more than one line.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     """
+    check_legend_position(_NAME, legend_position)
     if interval_style not in ("band", "lines"):
         raise ValueError(f"{_NAME}: interval_style must be 'band' or 'lines'; "
                          f"got {interval_style!r}.")
@@ -274,7 +278,8 @@ def forecast_chart(
     if compare is not None:
         line_dash[compare_label] = compare_dash
     domain = {"domain": series_order} if series_order else {}
-    legend = ln.series_legend(show_legend and len(series_order) > 1, line_dash, line_width)
+    legend = ln.series_legend(show_legend and len(series_order) > 1, line_dash, line_width,
+                              legend_position)
     color = alt.Color(f"{ln.SERIES}:N", sort=series_order, title=None, legend=legend,
                       scale=alt.Scale(**{**palette_kwargs, **domain}))
     dash = (

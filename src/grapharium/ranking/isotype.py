@@ -5,7 +5,7 @@ count ("9 cows = 9 million").
 
 Layout (the one in the Altair example): one row per category `x` with its name on the
 axis; with `series`, each category is a block with one row per series, and the color and
-the icon tell the series apart (with their legend at the top). The icons are Material
+the icon tell the series apart (with their legend). The icons are Material
 Symbols SVG paths (core.icons): they look the same in Streamlit and in notebooks.
 
 The icons are counted in Python (value / unit, rounded). The position and the size in px
@@ -39,6 +39,7 @@ from grapharium.core import (
 )
 from grapharium.core.icons import IconName, icon_path
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -89,6 +90,7 @@ def isotype_chart(
     palette: Palette | None = None,
     reverse_palette: bool = False,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     gap: int = 4,
 ) -> alt.LayerChart:
@@ -111,7 +113,7 @@ def isotype_chart(
         and negative values are dropped (they can't be counted in icons).
     series : column with the series (optional). Each category becomes a block with one row per
         series, like the Altair example (countries and animals); the color and the icon tell
-        the series apart, with their legend at the top. None = one row per category, and the
+        the series apart, with their legend. None = one row per category, and the
         color and the icon tell the categories apart.
     width : "container" fits the container; an int sets the width in px. The icons stay square
         and `gap` px apart at any width.
@@ -154,13 +156,16 @@ def isotype_chart(
         A dict {series: color} sets the color of each series, whatever their order (the
         missing ones, in gray).
     reverse_palette : reverses the order of the colors.
-    show_legend : with `series`, the legend of colors and icons at the top. Without `series`
-        there is no legend (the name of each row is already on the axis).
+    show_legend : with `series`, the legend of colors and icons. Without `series` there is no
+        legend (the name of each row is already on the axis).
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     legend_highlight : clicking the legend highlights that series and dims the others
         (shift+click for several; double click clears). Only with the legend.
     gap : separation between icons (px). 0 = icons touching (each Material icon has its own
         inner margin, so they never quite touch).
     """
+    check_legend_position("isotype_chart", legend_position)
     _validate(max_icons, rounding, gap, unit, max_value)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     rows, order, series_order = _prepare(df, x, y, series)
@@ -210,8 +215,8 @@ def isotype_chart(
 
     # 2. Icons of the value: color and icon per category (or series); legend with both
     symbol_legend = (
-        alt.Legend(orient="top", title=None, symbolOpacity=1, symbolStrokeWidth=0,
-                   symbolSize=180)
+        alt.Legend(orient=legend_position, title=None, symbolOpacity=1,
+                   symbolStrokeWidth=0, symbolSize=180)
         if legend_on else None
     )
     filled = alt.Chart(icon_data).transform_filter(f"datum['{_FILLED}']")

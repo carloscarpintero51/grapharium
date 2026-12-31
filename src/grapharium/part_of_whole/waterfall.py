@@ -16,6 +16,7 @@ from grapharium.core import (
     top_n_mask,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 
 # Pieces shared with the bar charts (axes, orientation, opacity, hover strip). They live in
 # distribution because they were born with the bars by series.
@@ -78,6 +79,7 @@ def waterfall_chart(
     max_labels: int | None = None,
     show_connectors: bool = True,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
     corner_radius: float = 2,
     category_gap: float | None = None,
@@ -140,7 +142,9 @@ def waterfall_chart(
     max_labels : with show_labels, labels only the n steps with the highest |change|; the totals
         always have theirs. None = all of them.
     show_connectors : draws the line that joins the end of each bar with the next one.
-    show_legend : shows the legend of the types of bar (Increase, Decrease, Total), at the top.
+    show_legend : shows the legend of the types of bar (Increase, Decrease, Total).
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right".
     legend_highlight : clicking the legend highlights one type of bar (Increase, Decrease, Total)
         and dims the others (shift+click for several; double click clears). Only with
         `show_legend`.
@@ -163,6 +167,7 @@ def waterfall_chart(
     decrease_color : same for the steps that go down. None = red (green with invert_colors).
     total_color : same for the totals. None = the theme's gray.
     """
+    check_legend_position("waterfall_chart", legend_position)
     b.check_radius("waterfall_chart", corner_radius)
     gap, size = b.gap_and_size("waterfall_chart", category_gap, orientation)
     colors = _colors(invert_colors, increase_color, decrease_color, total_color)
@@ -195,7 +200,7 @@ def waterfall_chart(
         if legend_highlight and show_legend else None
     )
     opacity = b.bar_opacity(hover, click, legend)
-    color = _color_encoding(data, show_legend, colors)
+    color = _color_encoding(data, show_legend, legend_position, colors)
 
     layers = []
     if show_connectors:
@@ -320,7 +325,7 @@ def _connectors(data: pd.DataFrame, x: str) -> pd.DataFrame:
     })
 
 
-def _color_encoding(data: pd.DataFrame, show_legend: bool,
+def _color_encoding(data: pd.DataFrame, show_legend: bool, legend_position: LegendPosition,
                     colors: dict[str, str]) -> alt.Color:
     """
     Color by type of bar (`colors`, from _colors). The legend only lists the types present (e.g.
@@ -330,5 +335,6 @@ def _color_encoding(data: pd.DataFrame, show_legend: bool,
     return alt.Color(
         f"{_TYPE}:N", title=None,
         scale=alt.Scale(domain=present, range=[colors[t] for t in present]),
-        legend=alt.Legend(orient="top", symbolType="circle") if show_legend else None,
+        legend=(alt.Legend(orient=legend_position, symbolType="circle")
+                if show_legend else None),
     )

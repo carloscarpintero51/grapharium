@@ -32,6 +32,13 @@ from grapharium.core import (
 from grapharium.core.bins import bin_format, bin_index, bin_layout
 from grapharium.core.formatting import Palette
 from grapharium.core import theme
+from grapharium.core.legend import (
+    GRADIENT_WIDTH_SHARE,
+    SPACED_LABELS,
+    LegendPosition,
+    check_legend_position,
+    is_horizontal,
+)
 from grapharium.core.theme import palette_scale
 
 HeatmapColorScheme = Literal["auto", "sequential", "diverging"]
@@ -51,7 +58,7 @@ _HOVER_STROKE = 2  # thickness of the outline of the cell under the cursor
 _LABEL_SIZE = 12  # size of the cell text
 _X_LABEL_LIMIT = 120  # maximum length (px) of the x axis labels before they are cut
 _Y_LABEL_LIMIT = 160
-# Length of the legend gradient: the height of the data area minus the room for the legend
+# Length of the vertical legend gradient: the height of the data area minus the room for the legend
 # title and for the half label that sticks out at the bottom, between these limits (px)
 _LEGEND_TITLE_SPACE = 36
 _GRADIENT_MIN, _GRADIENT_MAX = 50, 200
@@ -91,6 +98,7 @@ def heatmap_chart(
     color_title: str | None = None,
     legend_format: ValueFormat | str | None = None,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     shape: CellShape = "square",
     square_cells: bool = False,
     corner_radius: int = 0,
@@ -194,7 +202,9 @@ def heatmap_chart(
     color_title : legend title. None = the name of `value` ("Count" if it is None); "" = no
         title. It also titles the value in the tooltip.
     legend_format : d3 format of the legend numbers. None = Vega's automatic format.
-    show_legend : shows the color legend (on the right, at the top, as in scatter).
+    show_legend : shows the color legend.
+    legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
+        "left". At the top and bottom the gradient is horizontal.
     shape : shape of the cells: "square" (rectangles that fill the cell) or "circle" (one
         circle per cell, the size of the shortest side). "circle" doesn't support
         x_bins / y_bins.
@@ -225,6 +235,7 @@ def heatmap_chart(
     color), so there is no axis_format, show_value_axis or show_grid.
     No hover on the legend: with a continuous palette there are no categories to highlight.
     """
+    check_legend_position("heatmap_chart", legend_position)
     _validate(x, y, value, aggregate, x_bins, y_bins, x_order, y_order, color_scheme,
               color_domain, shape, square_cells, cell_padding, x_axis_position)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
@@ -272,7 +283,7 @@ def heatmap_chart(
         field=_VALUE, type="quantitative", title=value_title,
         scale=_color_scale(scheme, color_midpoint, color_domain, palette,
                            reverse_palette),
-        legend=_legend(show_legend, legend_format),
+        legend=_legend(show_legend, legend_position, legend_format),
     )
     tooltip = _tooltip(x, y, value, value_title, label, x_axis_info, y_axis_info,
                        x_title, y_title, value_format, tooltip_fields)
@@ -567,24 +578,29 @@ def _color_scale(
     return alt.Scale(**kwargs)
 
 
-def _legend(show: bool, number_format: str | None) -> alt.Legend | None:
+def _legend(
+    show: bool, position: LegendPosition, number_format: str | None,
+) -> alt.Legend | None:
     """
-    Color legend on the right, at the top (vertical gradient). None = no legend.
+    Color legend: a vertical gradient at the sides, horizontal at the top and bottom. None = no
+    legend.
 
-    The length of the gradient is the height of the data area minus the legend title. By
+    The length of the vertical gradient is the height of the data area minus the legend title. By
     default Vega-Lite gives it the full height (up to 200 px) without counting the title, and
     in short charts the legend overflows at the bottom and Streamlit cuts it off. It is
     computed in Vega (`height` signal) and not in Python because the data area is not the
     chart's `height`: in Streamlit (autosize "fit") that height includes the axes, and in
-    full screen it changes.
+    full screen it changes. The horizontal one is a fraction of the width.
     """
     if not show:
         return None
     kwargs = {"format": number_format} if number_format else {}
-    length = alt.expr(
-        f"clamp(height - {_LEGEND_TITLE_SPACE}, {_GRADIENT_MIN}, {_GRADIENT_MAX})"
-    )
-    return alt.Legend(orient="right", gradientLength=length, **kwargs)
+    room = f"height - {_LEGEND_TITLE_SPACE}"
+    if is_horizontal(position):
+        room = f"width * {GRADIENT_WIDTH_SHARE}"
+        kwargs.update(SPACED_LABELS)
+    length = alt.expr(f"clamp({room}, {_GRADIENT_MIN}, {_GRADIENT_MAX})")
+    return alt.Legend(orient=position, gradientLength=length, **kwargs)
 
 
 def _axis(show: bool, title: str | None, info: _AxisInfo, **kwargs) -> alt.Axis:

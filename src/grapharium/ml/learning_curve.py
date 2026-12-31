@@ -43,6 +43,7 @@ from grapharium.core import (
     static_domains,
 )
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.evolution.line import Interpolate, line_chart
 
 Split = Literal["train", "validation", "test"]
@@ -128,6 +129,7 @@ def learning_curve_chart(
     show_points: bool = False,
     point_size: int = 30,
     show_legend: bool = True,
+    legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
 ) -> alt.LayerChart:
     """
@@ -215,12 +217,16 @@ def learning_curve_chart(
     line_width : thickness of the lines in px.
     show_points : draws a marker at each epoch (useful with few).
     point_size : area of the markers in px².
-    show_legend : shows the legend at the top. Only with more than one curve.
+    show_legend : shows the legend. Only with more than one curve.
+    legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
+        "right". With many series use a side: at the top and bottom the legend
+        doesn't wrap.
     legend_highlight : clicking the legend highlights that curve and dims the others (shift+click
         for several; double click clears).
 
     No tooltip_fields: the input is a history, not a DataFrame with more columns.
     """
+    check_legend_position(_NAME, legend_position)
     if splits is not None:
         unknown = [s for s in splits if s not in _SPLITS]
         if isinstance(splits, str) or unknown:
@@ -275,7 +281,7 @@ def learning_curve_chart(
         x_axis_format=x_axis_format or (",d" if is_sizes else "d"),
         auto_scale_y=auto_scale_y, interpolate=interpolate, line_width=line_width,
         line_dash=line_dash, show_points=show_points, point_size=point_size,
-        show_legend=show_legend and len(order) > 1,
+        show_legend=show_legend and len(order) > 1, legend_position=legend_position,
         legend_highlight=legend_highlight,
     )
     if not len(data):

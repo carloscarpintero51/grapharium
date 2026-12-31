@@ -122,6 +122,19 @@ with show_code():
         )
     )
 
+st.subheader("Legend position")
+st.caption(
+    "The color legend below, as a horizontal gradient: the cells take the full width."
+)
+with show_code():
+    st.altair_chart(
+        gph.heatmap_chart(
+            seattle, x="day", y="month", value="temp_max", aggregate="max",
+            value_format=",.1f", color_title="Max temp (°C)", height=300,
+            legend_position="bottom",
+        )
+    )
+
 st.subheader("Correlation matrix")
 st.caption(
     "Correlation between the numeric columns of the cars dataset. Values cross 0, so "

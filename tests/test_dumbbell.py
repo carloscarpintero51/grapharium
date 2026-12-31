@@ -360,7 +360,7 @@ def test_shapes_merge_into_one_legend():
     ({"point_shape": {"1931": ""}}, "point_shape"),
     ({"point_size": {"1931": 0}}, "point_size"),
     ({"line_color": "red"}, "line_color"),
-    ({"legend_position": "bottom"}, "legend_position"),
+    ({"legend_position": "middle"}, "legend_position"),
     ({"label_mode": "both"}, "label_mode"),
     ({"icons": {"Glabron": "not-an-icon"}}, "icon"),
 ])

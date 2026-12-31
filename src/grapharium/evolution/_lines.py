@@ -15,6 +15,7 @@ import pandas as pd
 from grapharium.core import LineDash, build_tooltip, format_value, grid_kwargs
 from grapharium.core.reference import AxisKind
 from grapharium.core import theme
+from grapharium.core.legend import LegendPosition
 from grapharium.core.theme import LINE_DASHES
 
 # Opacities and sizes of the visual feedback
@@ -263,11 +264,15 @@ def point_layers(
     ]
 
 
-def series_legend(show: bool, line_dash: dict | None, line_width: float) -> alt.Legend | None:
+def series_legend(
+    show: bool, line_dash: dict | None, line_width: float, position: LegendPosition = "top",
+    offset: float | None = None,
+) -> alt.Legend | None:
     """
-    Legend of the series (at the top). With line_dash it draws the dash of each series in its
-    color: longer so the pattern shows, and with the thickness of the line (the Streamlit theme
-    thickens it). Without line_dash, a circle. show=False -> None.
+    Legend of the series, on the side given by `position`. With line_dash it draws the dash of
+    each series in its color: longer so the pattern shows, and with the thickness of the line
+    (the Streamlit theme thickens it). Without line_dash, a circle. `offset`: px from the data
+    area (None = Vega's). show=False -> None.
     """
     if not show:
         return None
@@ -276,7 +281,9 @@ def series_legend(show: bool, line_dash: dict | None, line_width: float) -> alt.
          "symbolStrokeWidth": line_width}
         if line_dash else {"symbolType": "circle"}
     )
-    return alt.Legend(orient="top", **kwargs)
+    if offset is not None:
+        kwargs["offset"] = offset
+    return alt.Legend(orient=position, **kwargs)
 
 
 def dash_range(
