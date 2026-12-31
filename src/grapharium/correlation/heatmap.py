@@ -12,6 +12,8 @@ the hover and the click), outline of the cell under the cursor and text of the c
 (show_labels).
 """
 
+import math
+from dataclasses import dataclass
 from typing import Literal
 
 import altair as alt
@@ -59,6 +61,13 @@ _HOVER_STROKE = 2  # thickness of the outline of the cell under the cursor
 _LABEL_SIZE = 12  # size of the cell text
 _X_LABEL_LIMIT = 120  # maximum length (px) of the x axis labels before they are cut
 _Y_LABEL_LIMIT = 160
+# Square cells: px to estimate the room that each axis takes (see _Square), with the sizes of
+# Streamlit's theme, the largest ones
+_AXIS_CHAR = 6.5  # width per character of the labels
+_AXIS_LINE = 12  # height of the labels
+_AXIS_GAP = 16  # between the cells and the labels
+_AXIS_TITLE = 30  # title and its separation from the labels
+_AXIS_SHARE = 0.8  # maximum share of the area for an axis, so the matrix is seen in tiny charts
 # Length of the vertical legend gradient: the height of the data area minus the room for the legend
 # title and for the half label that sticks out at the bottom, between these limits (px)
 _LEGEND_TITLE_SPACE = 36
@@ -206,7 +215,7 @@ def heatmap_chart(
     show_legend : shows the color legend.
     legend_position : side of the chart for the legend: "right" (default), "top", "bottom" or
         "left". At the top and bottom the gradient is horizontal and, with square_cells, centered
-        on the matrix.
+        like the matrix.
     shape : shape of the cells: "square" (rectangles that fill the cell) or "circle" (one
         circle per cell, the size of the shortest side). "circle" doesn't support
         x_bins / y_bins.
@@ -250,20 +259,26 @@ def heatmap_chart(
 
     # Square cells: the size of the matrix (columns, rows) is needed to compute the side;
     # without categories on some axis (bins or empty data) it doesn't apply
-    square = (len(x_axis_info.order or []), len(y_axis_info.order or []))
-    if not square_cells or not all(square):
-        square = None
+    square = None
+    if square_cells and x_axis_info.order and y_axis_info.order:
+        square = _Square(
+            len(x_axis_info.order), len(y_axis_info.order), cell_padding, x_axis_position,
+            x_room=(_axis_room(x_axis_info.order, x_title, _X_LABEL_LIMIT, 90 - x_label_angle)
+                    if show_x_axis else 0),
+            y_room=(_axis_room(y_axis_info.order, y_title, _Y_LABEL_LIMIT, 0)
+                    if show_y_axis else 0),
+        )
 
     x_enc, x2_enc, x_text = _position(
         "x", x, x_axis_info, x_title, cell_padding, shape, square,
         _axis(show_x_axis, x_title, x_axis_info, orient=x_axis_position,
               labelAngle=x_label_angle, labelLimit=_X_LABEL_LIMIT,
-              **_square_offset("x", square, cell_padding)),
+              **(square.offset("x") if square else {})),
     )
     y_enc, y2_enc, y_text = _position(
         "y", y, y_axis_info, y_title, cell_padding, shape, square,
         _axis(show_y_axis, y_title, y_axis_info, labelLimit=_Y_LABEL_LIMIT,
-              **_square_offset("y", square, cell_padding)),
+              **(square.offset("y") if square else {})),
     )
     position = {"x": x_enc, "y": y_enc}
     if x2_enc is not None:
@@ -639,7 +654,7 @@ def _position(
     title: str | None,
     cell_padding: float,
     shape: str,
-    square: tuple[int, int] | None,
+    square: "_Square | None",
     axis: alt.Axis,
 ) -> tuple:
     """
@@ -653,7 +668,7 @@ def _position(
     enc = alt.X if channel == "x" else alt.Y
     enc2 = alt.X2 if channel == "x" else alt.Y2
     if not info.binned:
-        band = _square_range(channel, square, cell_padding) if square else {}
+        band = square.band_range(channel) if square else {}
         scale = alt.Scale(type="band", domain=info.order, paddingInner=cell_padding,
                           paddingOuter=0, **band)
         cell = enc(field=escape_field(field), type="nominal", title=title, axis=axis,
@@ -666,45 +681,84 @@ def _position(
     return cell, enc2(field=end), text
 
 
-def _square_margin(channel: str, square: tuple[int, int], cell_padding: float) -> str:
+def _axis_room(order: list, title: str | None, limit: int, angle: float) -> int:
     """
-    Vega expression with the margin (px) left over on each side of the `channel` axis with
-    square cells: the side of the cell is the one that fits on both axes (the smaller one),
-    so the bands of one of them don't fill the area. In band steps, an axis of n cells takes
-    n - cell_padding (the gap is a fraction of the step and the ends don't have it).
+    Estimated px that an axis takes, measured away from the cells: the gap, its longest label and
+    the title. `limit`: maximum length of a label. `angle`: degrees between the text of the labels
+    and that direction (0 = y axis, 90 = horizontal labels of an x axis).
+    """
+    length = min(limit, _AXIS_CHAR * max(len(str(v)) for v in order))
+    turn = math.radians(angle)
+    labels = length * abs(math.cos(turn)) + _AXIS_LINE * abs(math.sin(turn))
+    return round(_AXIS_GAP + labels + (_AXIS_TITLE if title else 0))
+
+
+@dataclass
+class _Square:
+    """
+    Place of the matrix with square cells, in Vega expressions. The side of the cell is the one
+    that fits on both axes (the smaller one), so the bands of one of them don't fill the area: its
+    range is shortened to the size of the matrix, which is centered in the leftover space.
+    Otherwise the bands would fill the area and the gap would be spread between the cells.
 
     It is computed in Vega (`width` and `height` signals) and not in Python because with
     width="container" the width isn't known until it is drawn.
-    """
-    steps = [round(n - cell_padding, 10) for n in square]
-    side = f"min(width / {steps[0]}, height / {steps[1]})"
-    size, span = ("width", steps[0]) if channel == "x" else ("height", steps[1])
-    return f"{size} / 2 - ({side}) * {span} / 2"
 
+    x_room, y_room : px that the matrix always leaves inside the area for each axis: the x axis,
+        above or below it (x_axis_position), and the y axis, on its left. The axes move with the
+        matrix, and Vega (autosize "fit") discounts what sticks out of the area only once, with a
+        provisional size: if that amount depended on the size, the axis titles and the legend
+        would be cut in the containers where the margin of the matrix is narrower than the axis.
+    """
 
-def _square_range(channel: str, square: tuple[int, int], cell_padding: float) -> dict:
-    """
-    rangeMin / rangeMax of an axis with square cells: the range is shortened to the size of
-    the matrix and centered in the leftover space. Otherwise the bands would fill the area
-    and the gap would be spread between the cells.
-    """
-    size = "width" if channel == "x" else "height"
-    margin = _square_margin(channel, square, cell_padding)
-    return {"rangeMin": alt.expr(margin), "rangeMax": alt.expr(f"{size} - ({margin})")}
+    columns: int
+    rows: int
+    cell_padding: float
+    x_axis_position: AxisPosition
+    x_room: int
+    y_room: int
 
+    def _steps(self, channel: str) -> float:
+        """
+        Length of an axis in band steps: n cells take n - cell_padding (the gap is a fraction of
+        the step and the ends don't have it).
+        """
+        return round((self.columns if channel == "x" else self.rows) - self.cell_padding, 10)
 
-def _square_offset(
-    channel: str, square: tuple[int, int] | None, cell_padding: float,
-) -> dict:
-    """
-    Moves the axis of the `channel` channel to the edge of the centered matrix (the x axis by
-    the top/bottom margin, the y axis by the side one); otherwise it would stay at the edge of
-    the area, far from the cells. Without square cells there is no margin.
-    """
-    if square is None:
-        return {}
-    other = "y" if channel == "x" else "x"
-    return {"offset": alt.expr(f"-({_square_margin(other, square, cell_padding)})")}
+    def _room(self, channel: str) -> str:
+        """Px reserved in the width (channel "x", for the y axis) or in the height."""
+        size, room = ("width", self.y_room) if channel == "x" else ("height", self.x_room)
+        return f"min({room}, {size} * {_AXIS_SHARE})"
+
+    def _span(self, channel: str) -> str:
+        """Length (px) of the matrix on an axis."""
+        side = (f"min((width - {self._room('x')}) / {self._steps('x')}, "
+                f"(height - {self._room('y')}) / {self._steps('y')})")
+        return f"{side} * {self._steps(channel)}"
+
+    def _margin(self, channel: str) -> str:
+        """
+        Margin (px) of the matrix on the side of the area where the other axis goes: the left one
+        (channel "x") or the one of the x axis (channel "y").
+        """
+        size = "width" if channel == "x" else "height"
+        return f"max({self._room(channel)}, ({size} - {self._span(channel)}) / 2)"
+
+    def band_range(self, channel: str) -> dict:
+        """rangeMin / rangeMax of the band scale of an axis."""
+        margin, span = self._margin(channel), self._span(channel)
+        if channel == "y" and self.x_axis_position == "bottom":
+            start, end = f"height - {margin} - {span}", f"height - {margin}"
+        else:
+            start, end = margin, f"{margin} + {span}"
+        return {"rangeMin": alt.expr(start), "rangeMax": alt.expr(end)}
+
+    def offset(self, channel: str) -> dict:
+        """
+        Moves an axis to the edge of the matrix; otherwise it would stay at the edge of the area,
+        far from the cells.
+        """
+        return {"offset": alt.expr(f"-{self._margin('y' if channel == 'x' else 'x')}")}
 
 
 def _circle_size() -> alt.ExprRef:
