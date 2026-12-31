@@ -32,6 +32,12 @@ from grapharium.core import (
     scale_selection,
 )
 from grapharium.core import theme
+from grapharium.core.legend import (
+    LegendPosition,
+    center_legend,
+    check_legend_position,
+    is_horizontal,
+)
 from grapharium.ml._binary import (
     ArrayLike,
     Curve,
@@ -98,6 +104,7 @@ def roc_curve_chart(
     drop_intermediate: bool = True,
     square: bool = True,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
 ) -> alt.LayerChart:
     """
@@ -185,10 +192,12 @@ def roc_curve_chart(
         don't change the shape of the curve or the AUC), like scikit-learn. It makes the chart
         lighter with many samples. False = one point per distinct score.
     square : square plot (default): the two rates on the same scale, with the side equal to the
-        height. The square and the legend (right next to it) are centered in the width; if the
+        height. The square and the legend (next to it) are centered in the width; if the
         width isn't enough, the plot comes out taller than wide. False = fills the whole width.
-    show_legend : shows the legend to the right of the plot, at the top and outside the data area.
-        With square, right next to the square; very long texts are cut with "…".
+    show_legend : shows the legend, outside the data area. Very long texts are cut with "…".
+    legend_position : side of the plot for the legend: "right" (default), "left", "top" or
+        "bottom". With square, right next to the square at the sides and centered at the top and
+        bottom, where it wraps into several rows if it doesn't fit.
     legend_highlight : clicking a curve in the legend highlights it and dims the others; clicking
         another one highlights only that one, and a second click on the same one releases it
         (shift+click for several). A click on an empty space (next to the legend) or inside the
@@ -198,6 +207,7 @@ def roc_curve_chart(
     isn't drawn and its AUC is "n/a". No tooltip_fields: the input is arrays, not a DataFrame with
     more columns.
     """
+    check_legend_position(_NAME, legend_position)
     curves, kind = parse_curves(y_true, y_score, pos_label, labels, display_labels, _NAME)
     data, aucs = _roc_table(curves, drop_intermediate, threshold_format, auc_format)
     names = [c.name for c in curves]
@@ -212,7 +222,8 @@ def roc_curve_chart(
         area = len(names) == 1
 
     clip = zoom or pan  # with zoom/pan the marks leave the data area
-    box = (Square.build(legend_order, with_legend, show_value_axis, y_title)
+    box = (Square.build(legend_order, legend_position if with_legend else None,
+                        show_value_axis, y_title)
            if square else None)
     x_enc = position("x", _FPR, x_title, axis_format, show_value_axis, show_grid, box)
     y_enc = position("y", _TPR, y_title, axis_format, show_value_axis, show_grid, box)
@@ -228,7 +239,8 @@ def roc_curve_chart(
     color = alt.Color(
         f"{_LEGEND}:N", title=None,
         scale=alt.Scale(domain=legend_order),
-        legend=curve_legend(box, line_width) if with_legend else None,
+        legend=(curve_legend(box, line_width, legend_position, legend_order)
+                if with_legend else None),
     )
 
     def opacity():
@@ -296,7 +308,9 @@ def roc_curve_chart(
         .encode(x=x_enc, y=y_enc, color=color)
     )
 
-    return finalize(alt.layer(*layers), width=width, height=height, title=title)
+    chart = finalize(alt.layer(*layers), width=width, height=height, title=title)
+    centered = square and with_legend and is_horizontal(legend_position)
+    return center_legend(chart) if centered else chart
 
 
 # ---------------------------------------------------------------- curves -> table

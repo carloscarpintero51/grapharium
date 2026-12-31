@@ -86,6 +86,19 @@ with show_code():
         )
     )
 
+st.subheader("Legend position")
+st.caption(
+    "The legend below the ring, centered: good for narrow columns, where it wraps into "
+    "several rows."
+)
+with show_code():
+    st.altair_chart(
+        gph.donut_chart(
+            weather, x="weather", y="days", value_format=",.0f", y_title="Days",
+            legend_position="bottom",
+        )
+    )
+
 st.subheader("Square ends")
 st.caption("rounded=False draws straight slice ends, for a more formal look.")
 with show_code():

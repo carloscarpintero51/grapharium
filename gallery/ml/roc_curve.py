@@ -75,6 +75,18 @@ with show_code():
         gph.roc_curve_chart(cancer_true, cancer_scores, show_best=True, height=380)
     )
 
+st.subheader("Legend position")
+st.caption(
+    "The legend on top, centered over the plot: in a narrow container the names are read "
+    "in full, because they don't share the width with the plot."
+)
+with show_code():
+    st.altair_chart(
+        gph.roc_curve_chart(
+            cancer_true, cancer_scores, legend_position="top", height=420,
+        )
+    )
+
 st.subheader("Multiclass")
 st.caption(
     "Iris species from the sepal only: with one predict_proba column per class, each "

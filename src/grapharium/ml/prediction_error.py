@@ -31,14 +31,19 @@ import pandas as pd
 from grapharium.core import ChartWidth, ValueFormat, format_value
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
+from grapharium.core.legend import (
+    LegendPosition,
+    center_legend,
+    check_legend_position,
+    is_horizontal,
+)
 from grapharium.correlation.scatter import _nice_domain, scatter_chart
 from grapharium.ml._binary import (
-    CHAR_WIDTH,
-    LEGEND_GAP,
-    LEGEND_LABEL_MAX,
     UNDEFINED,
     ArrayLike,
     Square,
+    row_legend,
+    side_room,
 )
 
 PredictionKind = Literal["actual_vs_predicted", "residuals"]
@@ -98,6 +103,7 @@ def prediction_error_chart(
     filled: bool = True,
     opacity: float = 0.6,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
 ) -> alt.LayerChart:
     """
@@ -180,13 +186,17 @@ def prediction_error_chart(
     point_size : area of the markers in px².
     filled : filled markers (True) or only the outline (False).
     opacity : opacity of the points (0-1). Below 1 it shows where they pile up.
-    show_legend : shows the legend on the right, with the metrics of each model.
+    show_legend : shows the legend, with the metrics of each model.
+    legend_position : side of the plot for the legend: "right" (default), "left", "top" or
+        "bottom". With square, right next to the square at the sides and centered at the top and
+        bottom, where it wraps into several rows if it doesn't fit.
     legend_highlight : clicking the legend highlights that model and dims the others (shift+click
         for several; double click clears). Only with several models.
 
     No tooltip_fields: the input is arrays, not a DataFrame with more columns (the name of each
     sample goes in sample_names).
     """
+    check_legend_position(_NAME, legend_position)
     if kind not in _KINDS:
         raise ValueError(f"{_NAME}: kind must be one of {list(_KINDS)}; got {kind!r}.")
     unknown = [m for m in metrics if m not in _METRICS]
@@ -232,7 +242,7 @@ def prediction_error_chart(
         pan=pan, x_domain=_pair(x_domain), y_domain=_pair(y_domain),
         color_scheme="categorical", palette=palette, color_title="",
         point_shape=point_shape, point_size=point_size, filled=filled,
-        opacity=opacity, show_legend=with_legend,
+        opacity=opacity, show_legend=with_legend, legend_position=legend_position,
         legend_highlight=legend_highlight and len(preds) > 1,
     )
     if with_color and unnamed:
@@ -241,17 +251,18 @@ def prediction_error_chart(
 
     box = None
     if square:
-        box = _square(list(labels.values()), with_legend, show_value_axis, y_title,
-                      y_domain, axis_format)
+        box = _square(list(labels.values()), legend_position if with_legend else None,
+                      show_value_axis, y_title, y_domain, axis_format)
         _place_square(chart, box)
     if with_legend:
-        _legend_labels(chart, labels, box)
+        _legend_labels(chart, labels, legend_position, box)
 
     if show_reference and len(data):
         base = chart.layer[0]
         chart.layer.insert(0, _reference(base.encoding.x, base.encoding.y, data,
                                          y, residuals, x_domain, zoom or pan))
-    return chart
+    centered = square and with_legend and is_horizontal(legend_position)
+    return center_legend(chart) if centered else chart
 
 
 # ---------------------------------------------------------------- inputs
@@ -414,22 +425,20 @@ def _format_tooltip(chart: alt.LayerChart, field: str, value_format: str) -> Non
                 entry._kwds["format"] = value_format
 
 
-def _square(legend_texts: list[str], with_legend: bool, show_value_axis: bool,
-            y_title: str | None, domain: list[float] | None,
+def _square(legend_texts: list[str], legend_position: LegendPosition | None,
+            show_value_axis: bool, y_title: str | None, domain: list[float] | None,
             axis_format: str | None) -> Square:
     """
     Square like that of the ROC curves (ml/_binary.Square), with the space of the y axis estimated
     from the longest text of its ends (the values don't go from 0 to 1).
     """
-    label_width = min(LEGEND_LABEL_MAX,
-                      CHAR_WIDTH * max((len(t) for t in legend_texts), default=0))
-    reserve = LEGEND_GAP + _SYMBOL_ROOM + label_width if with_legend else 0
+    reserve = side_room(legend_texts, legend_position, _SYMBOL_ROOM)
     axis_room = 0
     if show_value_axis:
         fmt = axis_format or ",~g"
         widest = max((len(format_value(v, fmt)) for v in (domain or [0])), default=1)
         axis_room = _AXIS_CHAR * max(widest, 3) + _AXIS_TICKS + (_AXIS_TITLE if y_title else 0)
-    return Square(reserve, axis_room)
+    return Square(reserve, axis_room, legend_position == "left")
 
 
 def _place_square(chart: alt.LayerChart, box: Square) -> None:
@@ -450,10 +459,11 @@ def _place_square(chart: alt.LayerChart, box: Square) -> None:
             axis._kwds["offset"] = alt.expr(f"-({box.left})")
 
 
-def _legend_labels(chart: alt.LayerChart, labels: dict[str, str], box: Square | None) -> None:
+def _legend_labels(chart: alt.LayerChart, labels: dict[str, str], position: LegendPosition,
+                   box: Square | None) -> None:
     """
     Legend texts with the metrics of each model (labelExpr: the data and the tooltip keep the name
-    of the model). With the square, right next to it.
+    of the model). With the square, at its sides, right next to it.
     """
     mapping = json.dumps(labels, ensure_ascii=False)
     for layer in chart.layer:
@@ -469,12 +479,10 @@ def _legend_labels(chart: alt.LayerChart, labels: dict[str, str], box: Square | 
         legend._kwds["labelExpr"] = f"{mapping}[datum.label]"
         # Without the square Vega measures the legend and makes room for it: a longer one fits
         legend._kwds["labelLimit"] = _LEGEND_LIMIT
-        if box is not None:
-            legend._kwds["orient"] = "none"
-            legend._kwds["labelLimit"] = alt.expr(
-                f"max(0, {box.reserve} - {LEGEND_GAP + _SYMBOL_ROOM})")
-            legend._kwds["legendX"] = alt.expr(f"{box.left} + {box.side} + {LEGEND_GAP}")
-            legend._kwds["legendY"] = 0
+        if is_horizontal(position):
+            legend._kwds.update(row_legend(list(labels.values()), _SYMBOL_ROOM, _LEGEND_LIMIT))
+        elif box is not None:
+            legend._kwds.update(box.legend(_SYMBOL_ROOM))
 
 
 def _reference(x_enc: alt.X, y_enc: alt.Y, data: pd.DataFrame, y: str,

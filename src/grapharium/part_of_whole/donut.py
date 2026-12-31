@@ -24,6 +24,13 @@ from grapharium.core import (
     hover_selection,
 )
 from grapharium.core import theme
+from grapharium.core.legend import (
+    LegendPosition,
+    center_legend,
+    check_legend_position,
+    is_horizontal,
+    legend_columns,
+)
 from grapharium.core.theme import palette_scale
 from grapharium.distribution import _bars as b
 
@@ -61,6 +68,7 @@ def donut_chart(
     center_label: str | None = None,
     center_format: ValueFormat | str | None = None,
     show_legend: bool = True,
+    legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
     max_slices: int | None = None,
     other_label: str = "Other",
@@ -108,7 +116,10 @@ def donut_chart(
         without `center_value`.
     center_format : d3 format of `center_value` when it is a number. None = the same as
         `value_format`.
-    show_legend : shows the legend to the right of the ring.
+    show_legend : shows the legend next to the ring.
+    legend_position : side of the ring for the legend: "right" (default), "left", "top" or
+        "bottom". At the top and bottom it is centered and wraps into several rows if it doesn't
+        fit.
     legend_highlight : clicking the legend highlights that category and dims the others
         (shift+click for several; double click clears). Only with `show_legend`.
     max_slices : maximum number of slices. If there are more categories, the max_slices - 1
@@ -130,6 +141,7 @@ def donut_chart(
     reverse_palette : reverses the order of the colors (of the custom palette or the
         theme's).
     """
+    check_legend_position("donut_chart", legend_position)
     palette_scale(palette, diverging=False)  # validates the palette before preparing data
     if not 0 < thickness <= 1:
         raise ValueError(f"thickness must be in (0, 1], got {thickness!r}")
@@ -155,7 +167,7 @@ def donut_chart(
         alt.Tooltip(f"{_SHARE}:Q", title="Share", format=percent_format),
     ], tooltip_fields)
 
-    geo = _geometry(order, x_title, show_legend)
+    geo = _geometry(order, x_title, legend_position if show_legend else None)
     inner = f"({geo['radius']} * {1 - thickness})"
     arcs = alt.Chart(data).mark_arc(
         x=alt.ExprRef(geo["cx"]),
@@ -180,7 +192,9 @@ def donut_chart(
     layers += _center_layers(center_value, center_label, center_format or value_format,
                              thickness, geo)
 
-    return finalize(alt.layer(*layers), width=width, height=height, title=title)
+    chart = finalize(alt.layer(*layers), width=width, height=height, title=title)
+    centered = show_legend and is_horizontal(legend_position)
+    return center_legend(chart) if centered else chart
 
 
 def _prepare_slices(
@@ -213,19 +227,28 @@ def _prepare_slices(
     return data.reset_index(drop=True), data[x].tolist()
 
 
-def _geometry(order: list, legend_title: str | None, show_legend: bool) -> dict:
+def _geometry(
+    order: list, legend_title: str | None, position: LegendPosition | None,
+) -> dict:
     """
-    Vega expressions to place the ring and the legend according to the size of the view:
+    Vega expressions to place the ring and the legend according to the size of the view
+    (position=None: no legend):
 
-    radius : outer radius. It takes the height, or the width left by the legend.
+    radius : outer radius. It takes the height, or the width left by a legend at a side. At the top
+        and bottom Vega makes room for the legend: `height` is what is left.
     cx : horizontal center of the ring. Ring + legend are centered as a block, so in a wide
         container the legend stays next to the ring and not at the edge.
-    legend : the legend (alt.Legend), to the right of the ring and vertically centered; None
-        if it isn't shown.
+    legend : the legend (alt.Legend): at a side of the ring and vertically centered, or at the top
+        or bottom (centered with center_legend); None if it isn't shown.
     """
-    if not show_legend:
+    if position is None or is_horizontal(position):
         radius = "max(1, min(width, height) / 2)"
-        return {"radius": f"({radius})", "cx": "(width / 2)", "legend": None}
+        legend = None if position is None else alt.Legend(
+            orient=position, symbolType="circle", labelLimit=_LEGEND_LABEL_LIMIT,
+            columns=legend_columns([str(c) for c in order], _LEGEND_CHAR, _LEGEND_SYMBOL,
+                                   _LEGEND_LABEL_LIMIT),
+        )
+        return {"radius": f"({radius})", "cx": "(width / 2)", "legend": legend}
 
     longest = max([len(str(c)) for c in order] + [len(legend_title or "")], default=0)
     legend_w = _LEGEND_SYMBOL + min(longest * _LEGEND_CHAR, _LEGEND_LABEL_LIMIT)
@@ -233,10 +256,16 @@ def _geometry(order: list, legend_title: str | None, show_legend: bool) -> dict:
     side = legend_w + _LEGEND_GAP  # width taken by the legend next to the ring
 
     radius = f"(max(1, min(height, width - {side}) / 2))"
-    cx = f"(max(0, width - 2 * {radius} - {side}) / 2 + {radius})"
+    margin = f"max(0, width - 2 * {radius} - {side}) / 2"  # on each side of ring + legend
+    if position == "left":
+        cx = f"({margin} + {side} + {radius})"
+        legend_x = margin
+    else:
+        cx = f"({margin} + {radius})"
+        legend_x = f"{cx} + {radius} + {_LEGEND_GAP}"
     legend = alt.Legend(
         orient="none",
-        legendX=alt.ExprRef(f"{cx} + {radius} + {_LEGEND_GAP}"),
+        legendX=alt.ExprRef(legend_x),
         legendY=alt.ExprRef(f"max(0, height / 2 - {legend_h / 2})"),
         symbolType="circle",
         labelLimit=_LEGEND_LABEL_LIMIT,

@@ -2,7 +2,7 @@
 Shared pieces of a classifier's curves by threshold (roc_curve_chart and
 precision_recall_chart): the model's inputs (labels and scores) turned into one binary curve per
 model or per class, and the drawing of two rates from 0 to 1 in a square chart with the legend
-right next to it.
+next to it.
 
 The functions receive `chart` (the name of the chart) to start the error messages with it.
 """
@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from grapharium.core import format_value, value_axis
+from grapharium.core.legend import LegendPosition, is_horizontal, legend_columns
 
 # Labels or scores: list, tuple, numpy array, or pandas Series, Index or DataFrame
 ArrayLike = Sequence | np.ndarray | pd.Series | pd.Index | pd.DataFrame
@@ -22,7 +23,7 @@ ArrayLike = Sequence | np.ndarray | pd.Series | pd.Index | pd.DataFrame
 INFINITY = "∞"  # threshold of the first point: no sample is predicted positive
 UNDEFINED = "n/a"  # metric of a curve that can't be computed
 TICK_COUNT = 5  # axis ticks: 0, 0.2, 0.4... (with more, Vega switches to 0.00, 0.10...)
-# Legend to the right of the square (square=True): its width is estimated in Python from the
+# Legend at a side of the square (square=True): its width is estimated in Python from the
 # longest text, because Vega doesn't expose the width of a legend in its expressions
 LEGEND_GAP = 16  # gap (px) between the square and the legend
 LEGEND_SYMBOL = 30  # stroke symbol and its separation from the text (px)
@@ -244,9 +245,10 @@ def legend_label(name: str, value: float | None, show: bool, unnamed: bool,
 class Square:
     """
     Position of the square chart in x, as Vega expressions (with width="container" the width isn't
-    known until it is drawn). The block y axis + square + legend is centered in the width, like
-    heatmap_chart; the side is the height, if it fits leaving `axis_room` px on the left for the y
-    axis and `reserve` px on the right for the legend; otherwise, whatever is left (the chart comes
+    known until it is drawn). The block y axis + square + legend (or, with `legend_left`, legend +
+    y axis + square) is centered in the width, like heatmap_chart; the side is the height, if it
+    fits leaving `axis_room` px on the left for the y axis and `reserve` px for the legend (0 if it
+    goes at the top or bottom: Vega makes room for it); otherwise, whatever is left (the chart comes
     out a bit taller than wide).
 
     - The y axis is moved (offset) to the edge of the square, but the square never starts before
@@ -257,24 +259,61 @@ class Square:
       took up the full height (Vega only trims the horizontal ones to the x range).
     """
 
-    def __init__(self, reserve: float, axis_room: float):
+    def __init__(self, reserve: float, axis_room: float, legend_left: bool = False):
         # In narrow containers the legend doesn't take more than LEGEND_SHARE of the width: its
         # texts are shortened with "…" (the tooltip gives the full name)
         self.reserve = f"min({reserve}, width * {LEGEND_SHARE})" if reserve else "0"
         self.side = f"max(0, min(width - {axis_room} - {self.reserve}, height))"
         # (width - block) / 2 + y axis, with block = axis_room + side + legend
-        self.left = (f"max({axis_room}, "
-                     f"(width + {axis_room} - {self.side} - {self.reserve}) / 2)")
+        if legend_left:
+            before = f"{axis_room} + {self.reserve}"
+            self.left = f"max({before}, (width + {before} - {self.side}) / 2)"
+            self.legend_x = f"{self.left} - {axis_room} - {self.reserve}"
+        else:
+            self.left = (f"max({axis_room}, "
+                         f"(width + {axis_room} - {self.side} - {self.reserve}) / 2)")
+            self.legend_x = f"{self.left} + {self.side} + {LEGEND_GAP}"
 
     @classmethod
-    def build(cls, legend_texts: list[str], with_legend: bool, show_value_axis: bool,
-              y_title: str | None) -> "Square":
-        """Square that leaves room for the legend (its longest text) and the y axis."""
-        label_width = min(LEGEND_LABEL_MAX,
-                          CHAR_WIDTH * max((len(t) for t in legend_texts), default=0))
-        reserve = LEGEND_GAP + LEGEND_SYMBOL + label_width if with_legend else 0
+    def build(cls, legend_texts: list[str], legend_position: LegendPosition | None,
+              show_value_axis: bool, y_title: str | None) -> "Square":
+        """
+        Square that leaves room for the y axis and, at the sides, for the legend (its longest
+        text). legend_position=None: no legend.
+        """
+        reserve = side_room(legend_texts, legend_position, LEGEND_SYMBOL)
         axis_room = (AXIS_LABELS + (AXIS_TITLE if y_title else 0)) if show_value_axis else 0
-        return cls(reserve, axis_room)
+        return cls(reserve, axis_room, legend_position == "left")
+
+    def legend(self, symbol: float) -> dict:
+        """
+        Arguments of alt.Legend for a legend at a side of the square, right next to it (in the
+        reserved space). The text doesn't go past that space: if the font is wider than estimated,
+        it is cut with "…" instead of leaving the chart. `symbol`: px of the symbol.
+        """
+        return dict(
+            orient="none",
+            labelLimit=alt.expr(f"max(0, {self.reserve} - {LEGEND_GAP + symbol})"),
+            legendX=alt.expr(self.legend_x),
+            legendY=0,
+        )
+
+
+def side_room(texts: list[str], position: LegendPosition | None, symbol: float) -> float:
+    """Width (px) to reserve for a legend at a side of the square: 0 in the other positions."""
+    if position is None or is_horizontal(position):
+        return 0
+    return LEGEND_GAP + symbol + min(LEGEND_LABEL_MAX,
+                                     CHAR_WIDTH * max((len(t) for t in texts), default=0))
+
+
+def row_legend(texts: list[str], symbol: float, limit: float) -> dict:
+    """
+    Arguments of alt.Legend for a legend at the top or bottom: it wraps if it doesn't fit, and a
+    text is cut if it is wider than the chart or than `limit` px. `symbol`: px of the symbol.
+    """
+    return dict(labelLimit=alt.expr(f"max(0, min({limit}, width - {symbol}))"),
+                columns=legend_columns(texts, CHAR_WIDTH, symbol, limit))
 
 
 def position(
@@ -306,20 +345,19 @@ def position(
                scale=alt.Scale(domain=[0, 1], nice=False, **scale))
 
 
-def legend(box: Square | None, line_width: float) -> alt.Legend:
+def legend(
+    box: Square | None, line_width: float, position: LegendPosition, texts: list[str],
+) -> alt.Legend:
     """
-    Legend at the top right and outside the data area. With the square, right next to it (in the
-    reserved space); without it, Vega's on the right (at the top).
+    Legend outside the data area, on the side given by `position`. With the square, at its sides it
+    goes right next to it (see Square.legend); at the top and bottom it is centered with
+    core.legend.center_legend.
     """
     kwargs = dict(symbolType="stroke", symbolStrokeWidth=line_width)
-    if box is None:  # Vega measures the legend and makes room for it: the general limit is enough
-        return alt.Legend(orient="right", labelLimit=LEGEND_LABEL_MAX, **kwargs)
-    # With the square, the text doesn't go past the reserved space (if the font is wider than
-    # estimated, it is cut with "…" instead of leaving the chart)
-    return alt.Legend(
-        orient="none",
-        labelLimit=alt.expr(f"max(0, {box.reserve} - {LEGEND_GAP + LEGEND_SYMBOL})"),
-        legendX=alt.expr(f"{box.left} + {box.side} + {LEGEND_GAP}"),
-        legendY=0,
-        **kwargs,
-    )
+    if is_horizontal(position):
+        kwargs.update(orient=position, **row_legend(texts, LEGEND_SYMBOL, LEGEND_LABEL_MAX))
+    elif box is not None:
+        kwargs.update(box.legend(LEGEND_SYMBOL))
+    else:  # Vega measures the legend and makes room for it: the general limit is enough
+        kwargs.update(orient=position, labelLimit=LEGEND_LABEL_MAX)
+    return alt.Legend(**kwargs)

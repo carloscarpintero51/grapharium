@@ -158,8 +158,10 @@ Common options (only when the chart needs them): `show_labels` / `max_labels` (w
 
 Every chart with `show_legend` also has `legend_position` (`core.legend.LegendPosition`:
 `"top"`, `"bottom"`, `"left"` or `"right"`), checked with `check_legend_position`, and is added
-to `POSITIONS` in `tests/test_legend.py`. The charts that place the legend with their own
-geometry (donut, ROC, precision-recall, prediction error) don't have it yet.
+to `POSITIONS` in `tests/test_legend.py`. In a chart with a figure centered in the width (donut,
+ROC, precision-recall, prediction error) the legend goes next to the figure: at the sides the
+chart places it, and at the top and bottom `core.legend.center_legend` centers it and
+`core.legend.legend_columns` wraps it.
 
 ## Definition of done (per chart)
 
