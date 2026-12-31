@@ -6,8 +6,8 @@ default. The constants of this module (CATEGORICAL, NEUTRAL, GRID...) hold the v
 the charts read them from here when they are built and set_theme() changes them. The light and
 dark themes are a copy of gallery/.streamlit/config.toml (the gallery's Streamlit theme).
 
-- In Streamlit: without enable_theme() or set_theme(), the charts don't carry the package theme
-  and st.altair_chart (theme="streamlit" by default) gives them the app's palettes
+- In Streamlit: without set_theme(), the charts don't carry the package theme and
+  st.altair_chart (theme="streamlit" by default) gives them the app's palettes
   (chartCategoricalColors, chartSequentialColors, ...) according to its light/dark mode. It
   only sets the color *scales* and the default color of the marks (the first of
   chartCategoricalColors): a color written on the mark stays as is. That is why:
@@ -19,9 +19,9 @@ dark themes are a copy of gallery/.streamlit/config.toml (the gallery's Streamli
     well on light and dark backgrounds.
   Note: Streamlit doesn't pass its primaryColor to the charts. A chart's "main" color is
   the first of chartCategoricalColors (blue in the default theme).
-- In notebooks: call enable_theme() once so they look as in Streamlit in light mode, or
+- In notebooks: call set_theme() once so they look as in Streamlit in light mode, or
   set_theme("dark") for another theme. The charts carry the theme's background, so they read
-  the same with the notebook in light or dark mode (enable_theme(background=None) makes it
+  the same with the notebook in light or dark mode (set_theme(background=None) makes it
   transparent). They also load Streamlit's Vega-Lite (NOTEBOOK_VEGALITE_VERSION).
 - At run time: set_palette() changes colors and palettes of the active theme for the charts
   built afterwards (in Streamlit only the semantic ones show, see its docstring) and
@@ -68,7 +68,7 @@ GRID = _active.grid  # only in the package theme: in Streamlit, the app's
 TEXT = _active.text  # title, axes and legend; None = NEUTRAL
 FONT = _active.font
 
-# Background the theme applies right now (set_theme, enable_theme); None = transparent
+# Background the theme applies right now (set_theme); None = transparent
 _background: str | None = _active.background
 
 # ---------- Style of the value axis grid lines ----------
@@ -222,8 +222,8 @@ def set_palette(
 
     Only what is passed changes; the rest stays as it is. Colors are written as "#rrggbb" and
     palettes are lists of at least 2. If any value is invalid nothing changes (everything is
-    validated before applying). There is no need to call enable_theme() again: new charts
-    already come out with the new colors.
+    validated before applying). There is no need to call set_theme() again (it would
+    undo the changes): new charts already come out with the new colors.
 
     Important in Streamlit: the app's theme (gallery/.streamlit/config.toml) sets the color
     *scales*, so `categorical`, `sequential` and `diverging` only show in notebooks; to change
@@ -606,33 +606,8 @@ def _setup_notebook_renderer() -> None:
 
 
 def active_background() -> str:
-    """Background of the active theme (not the one passed to enable_theme)."""
+    """Background of the active theme (not the one passed to set_theme)."""
     return _active.background
-
-
-def enable_theme(background: str | None = "theme") -> None:
-    """
-    Enables the package's theme (useful in notebooks; not needed in Streamlit): the light one,
-    or the last one chosen with set_theme.
-
-    background : CSS background color of the charts ("white", "#f7f7f7"...). "theme" (default)
-        = that of the theme (white in the light one), so they read the same with the notebook
-        in light or dark mode. None = transparent (takes the notebook's background).
-
-    It also makes Altair's HTML renderer (Jupyter's) load Vega-Lite NOTEBOOK_VEGALITE_VERSION,
-    the same as Streamlit: with the one Altair pins, the tooltips of the nearest hover come out
-    as "undefined" (see NOTEBOOK_VEGALITE_VERSION). And it paints the chart's background behind
-    the canvas too, with CSS: without it, with a fractional screen zoom hover leaves gray
-    frames (see _CanvasBackgroundRenderer).
-    """
-    if background is not None and (not isinstance(background, str)
-                                   or not background.strip()):
-        raise ValueError("background must be a CSS color (e.g. '#ffffff' or 'white'), 'theme' "
-                         f"or None for transparent; got {background!r}.")
-    global _background
-    _background = active_background() if background == "theme" else background
-    alt.theme.enable(THEME_NAME)
-    _setup_notebook_renderer()
 
 
 # What set_theme changes in this module, besides the palettes (lists, changed in place)
@@ -668,22 +643,34 @@ class _ThemeContext:
         """Nothing: set_theme as the last line of a cell shows no output."""
 
 
-def set_theme(name: str) -> _ThemeContext:
+def set_theme(name: str = DEFAULT_THEME, *,
+              background: str | None = "theme") -> _ThemeContext:
     """
-    Changes the theme (palettes, semantic colors, grid, background, text and font) in notebooks
-    and in the exported images.
+    Applies a theme of the package (palettes, semantic colors, grid, background, text and font)
+    in notebooks and in the exported images. In a notebook, call it once at the top.
 
-        gph.set_theme("dark")           # from now on
-        gph.set_theme("light")          # back to the default one
+        gph.set_theme()                 # the default one, "light"
+        gph.set_theme("dark")           # another one, from now on
+        gph.set_theme("dark", background=None)  # transparent: the notebook's background
 
         with gph.set_theme("dark"):     # only inside the block
             gph.save_image(gph.bar_chart(df), "sales.png")
 
     name : "light" (default), "dark", "nord", "solarized_light", "colorblind"... (all of them:
         available_themes()).
+    background : CSS background color of the charts ("white", "#f7f7f7"...). "theme" (default)
+        = that of the theme (white in the light one), so they read the same with the notebook
+        in light or dark mode. None = transparent (takes the notebook's background). The
+        exported images don't use it: they have their own `background` (save_image, to_image).
 
-    It enables the theme like enable_theme(), so there is no need to call both, and it undoes
-    the changes of set_palette(): to adjust a color of the theme, call set_palette() afterwards.
+    Each call starts from the theme as it is: it undoes the changes of set_palette() (to adjust
+    a color of the theme, call set_palette() afterwards) and the background of an earlier call.
+
+    It also makes Altair's HTML renderer (Jupyter's) load Vega-Lite NOTEBOOK_VEGALITE_VERSION,
+    the same as Streamlit: with the one Altair pins, the tooltips of the nearest hover come out
+    as "undefined" (see NOTEBOOK_VEGALITE_VERSION). And it paints the chart's background behind
+    the canvas too, with CSS: without it, with a fractional screen zoom hover leaves gray
+    frames (see _CanvasBackgroundRenderer).
 
     Build the charts after choosing the theme (in the `with`, inside the block): the palettes,
     the grid and the background are applied when the chart is drawn, but the semantic colors are
@@ -694,10 +681,17 @@ def set_theme(name: str) -> _ThemeContext:
     it is called there, the charts take this theme and stop following it. The value applies to
     the whole process, so what one session changes is seen by all.
     """
+    # Validate before touching anything, so that a mistake doesn't leave the theme half changed
     theme = load_theme(name)
+    if background is not None and (not isinstance(background, str)
+                                   or not background.strip()):
+        raise ValueError("background must be a CSS color (e.g. '#ffffff' or 'white'), 'theme' "
+                         f"or None for transparent; got {background!r}.")
     previous = _ThemeContext(name)
-    global _active, GRID, TEXT, FONT
+    global _active, _background, GRID, TEXT, FONT
     _active, GRID, TEXT, FONT = theme, theme.grid, theme.text, theme.font
+    _background = theme.background if background == "theme" else background
     reset_palette()
-    enable_theme()
+    alt.theme.enable(THEME_NAME)
+    _setup_notebook_renderer()
     return previous

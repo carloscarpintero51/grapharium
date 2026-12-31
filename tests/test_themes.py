@@ -253,17 +253,47 @@ def test_set_palette_adjusts_the_active_theme():
     assert tuple(theme.CATEGORICAL) == load_theme("dark").categorical
 
 
-def test_enable_theme_keeps_the_active_theme():
+def test_set_theme_without_a_name_is_the_default_one():
     gph.set_theme("dark")
-    gph.enable_theme(background=None)
-    assert _config()["background"] == "transparent"
-    gph.enable_theme()
+    gph.set_theme()
+    assert _config()["background"] == load_theme("light").background
+    assert tuple(theme.CATEGORICAL) == load_theme("light").categorical
+
+
+@pytest.mark.parametrize("background, expected",
+                         [(None, "transparent"), ("#f7f7f7", "#f7f7f7"),
+                          ("theme", load_theme("dark").background)])
+def test_set_theme_background_option(background, expected):
+    gph.set_theme("dark", background=background)
+    config = _config()
+    assert config["background"] == expected
+    assert config["axis"]["gridColor"] == load_theme("dark").grid  # the rest is the theme's
+
+
+def test_set_theme_background_does_not_carry_over():
+    gph.set_theme("dark", background=None)
+    gph.set_theme("dark")
+    assert _config()["background"] == load_theme("dark").background
+
+
+@pytest.mark.parametrize("background", ["", "  ", 0])
+def test_set_theme_rejects_bad_backgrounds(background):
+    before = _config()
+    with pytest.raises(ValueError, match="background"):
+        gph.set_theme("dark", background=background)
+    assert _config() == before  # the theme doesn't change halfway
+
+
+def test_with_restores_the_background():
+    gph.set_theme("dark")
+    with gph.set_theme("nord", background=None):
+        assert _config()["background"] == "transparent"
     assert _config()["background"] == load_theme("dark").background
 
 
 def test_with_restores_what_was_there():
+    gph.set_theme(background="#f7f7f7")
     gph.set_palette(categorical=["#000000", "#ffffff"], neutral="#777777")
-    gph.enable_theme(background="#f7f7f7")
     before, palette = _config(), theme.CATEGORICAL
     with gph.set_theme("dark"):
         with gph.set_theme("light"):
@@ -302,6 +332,8 @@ def test_export_uses_the_background_of_the_theme():
     assert _exported_background() == load_theme("dark").background
     assert _exported_background(background="white") == "white"
     assert _exported_background(background=None) == "transparent"
+    gph.set_theme("dark", background=None)  # only for the notebook
+    assert _exported_background() == load_theme("dark").background
     # theme=False: whichever Altair theme is active, ours or another one
     assert _exported_background(theme=False) == load_theme("dark").background
     alt.theme.enable("default")

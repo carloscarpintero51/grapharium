@@ -8,7 +8,7 @@ applies. The colors (palettes, `palette`, semantic colors) are in [colors.md](co
 | Where | Theme | What to do |
 |---|---|---|
 | Streamlit | the app's theme (`gallery/.streamlit/config.toml`), light or dark | nothing: `st.altair_chart` applies it |
-| Notebooks | the package theme: `light` by default, `dark`... | `gph.enable_theme()` or `gph.set_theme("dark")` once per notebook |
+| Notebooks | the package theme: `light` by default, `dark`... | `gph.set_theme()` or `gph.set_theme("dark")` once per notebook |
 | Images (`save_image`, `to_image`) | the package theme | nothing: `theme=True` by default |
 
 In Streamlit the charts don't carry the package theme, so the color scales, the axes and the
@@ -19,8 +19,7 @@ semantic colors and the renderer. The options below say where they show.
 
 | Function | What it changes | Streamlit | Notebooks |
 |---|---|---|---|
-| `gph.set_theme(name)` | the theme: palettes, semantic colors, grid, background, text and font | not needed ([section 3](#3-themes)) | yes |
-| `gph.enable_theme(background=...)` | the package theme and the chart background | not needed | yes |
+| `gph.set_theme(name, background=...)` | the theme: palettes, semantic colors, grid, background, text and font | not needed ([section 3](#3-themes)) | yes |
 | `gph.set_grid_style(style)` | stroke of the grid lines | yes | yes |
 | `gph.set_hover(enabled)` | highlight of the element under the cursor | yes | yes |
 | `gph.set_palette(...)` / `gph.reset_palette()` | theme colors ([colors.md](colors.md)) | semantic colors only | yes |
@@ -28,8 +27,7 @@ semantic colors and the renderer. The options below say where they show.
 ```python
 import grapharium as gph
 
-gph.enable_theme()               # notebooks: light theme, white background
-gph.set_theme("dark")            # or another theme
+gph.set_theme("dark")            # notebooks: the theme (set_theme() = "light")
 gph.set_grid_style("dashed")     # dashed grid lines
 gph.set_hover(False)             # no highlight on hover (the tooltip still shows)
 ```
@@ -44,8 +42,9 @@ one session changes is seen by all. Call them once, at the top of the app or the
 `gph.set_theme(name)` changes the whole look at once, in notebooks and in the exported images:
 
 ```python
-gph.set_theme("dark")            # from now on
-gph.set_theme("light")           # back to the default one
+gph.set_theme()                  # the default one, "light"
+gph.set_theme("dark")            # another one, from now on
+gph.set_theme("dark", background=None)   # dark theme, transparent background
 gph.available_themes()           # the names of all of them
 
 with gph.set_theme("dark"):      # only inside the block
@@ -60,7 +59,8 @@ with gph.set_theme("dark"):      # only inside the block
 | `solarized_light` | cream | light and warm ([Solarized](https://ethanschoonover.com/solarized)) |
 | `colorblind` | white | series that can be told apart with color blindness ([Okabe-Ito](https://jfly.uni-koeln.de/color)); increases and decreases in blue and dark orange |
 
-- It enables the theme: there is no need to call `enable_theme()` too.
+- `background` is that of the theme by default; a CSS color or `None` (transparent) changes it
+  ([section 4](#4-background)). Each call sets it again: it isn't kept from an earlier one.
 - It undoes the changes of `set_palette`. To adjust a color of a theme, call `set_palette`
   afterwards; `reset_palette()` goes back to the colors of the theme.
 - Build the charts after choosing the theme: the palettes, the grid and the background are
@@ -89,21 +89,21 @@ and how to propose a new one are in [themes.md](themes.md).
 
 ## 4. Background
 
-`gph.enable_theme()` paints the charts on the background of the theme (white in `light`), so
+`gph.set_theme()` paints the charts on the background of the theme (white in `light`), so
 they read the same with the notebook in light or dark mode. On a transparent background in a
 notebook of the other mode, the grid and the palettes are hard to read.
 
 ```python
-gph.enable_theme()                       # the theme's: white by default
-gph.enable_theme(background="#f7f7f7")   # any CSS color
-gph.enable_theme(background=None)        # transparent: the notebook's background
+gph.set_theme()                          # the theme's: white by default
+gph.set_theme(background="#f7f7f7")      # any CSS color
+gph.set_theme("dark", background=None)   # transparent: the notebook's background
 ```
 
 | Where | Background |
 |---|---|
 | Streamlit | transparent: the app's background (light or dark) |
-| Notebooks | the theme's (white in `light`), or `enable_theme(background=...)` |
-| Images | the theme's (white in `light`), or `save_image(..., background=...)`; `None` = transparent (SVG and PNG; JPEG has no transparency) |
+| Notebooks | the theme's (white in `light`), or `set_theme(..., background=...)` |
+| Images | the theme's (white in `light`), or `save_image(..., background=...)`; `None` = transparent (SVG and PNG; JPEG has no transparency). The `background` of `set_theme` doesn't apply |
 
 The same color is also painted with CSS behind the canvas: with a non-integer screen zoom
 (125 %, 150 %), Vega's partial redraw on each hover leaves the edge of the redrawn area

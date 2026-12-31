@@ -224,8 +224,8 @@ def test_set_palette_reaches_the_single_color_charts():
     # Single-color charts (gauge, bar...) use the first one of the categorical palette, which in
     # the notebook comes through the theme config (in Streamlit, through chartCategoricalColors):
     # the default color of the marks and the scale
+    gph.set_theme()
     theme.set_palette(categorical=["#123456", "#654321"])
-    gph.enable_theme()
     try:
         config = gph.gauge_chart(0.5).to_dict()["config"]
         assert config["mark"]["color"] == "#123456"
@@ -343,7 +343,7 @@ _THEMED = {
 def test_charts_do_not_write_the_categorical_palette(name):
     # Streamlit only changes the scales and the default color of the marks: a palette color written
     # in the mark would stay as the package's with any theme. These charts read it from a scale
-    # (core.theme.theme_color, scale_color...). Without enable_theme(), the spec doesn't carry the
+    # (core.theme.theme_color, scale_color...). Without set_theme(), the spec doesn't carry the
     # theme config.
     spec = json.dumps(_THEMED[name]().to_dict()).upper()
     assert [c for c in theme.CATEGORICAL if c.upper() in spec] == []
@@ -354,8 +354,8 @@ def test_set_palette_reaches_the_notebook_theme():
     # in Streamlit, config.toml rules)
     blue = ["#F0F0F0", "#DEE2F0", "#CCD4F0", "#BBC7F0", "#A9B9F0",
             "#97ABEF", "#859DEF", "#7490EF", "#6282EF", "#5074EF"]
+    gph.set_theme()
     theme.set_palette(sequential=blue)
-    gph.enable_theme()
     try:
         df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"], "v": [1.0, 2.0]})
         spec = gph.heatmap_chart(df, x="x", y="y", value="v").to_dict()
@@ -365,7 +365,7 @@ def test_set_palette_reaches_the_notebook_theme():
         alt.theme.enable("default")
 
 
-# ---------- Vega-Lite of the notebooks (enable_theme) ----------
+# ---------- Vega-Lite of the notebooks (set_theme) ----------
 
 
 
@@ -387,39 +387,39 @@ def _html(chart) -> str:
     return (bundle[0] if isinstance(bundle, tuple) else bundle)["text/html"]
 
 
-def test_enable_theme_loads_streamlit_vegalite_in_notebooks(renderer_state):
+def test_set_theme_loads_streamlit_vegalite_in_notebooks(renderer_state):
     # With Altair's VL (6.4.1) the tooltip of the nearest hover comes out "undefined"
     alt.renderers.enable("default")
     df = pd.DataFrame({"date": pd.date_range("2024-01-01", periods=3), "value": [1, 2, 3]})
     chart = gph.line_chart(df, x="date", y="value")
-    gph.enable_theme()
+    gph.set_theme()
     html = _html(chart)
     assert f"vega-lite@{theme.NOTEBOOK_VEGALITE_VERSION}" in html
     assert f"vega-lite@{alt.VEGALITE_VERSION}" not in html
 
 
-def test_enable_theme_keeps_renderer_options(renderer_state):
+def test_set_theme_keeps_renderer_options(renderer_state):
     alt.renderers.enable("default", embed_options={"actions": False})
-    gph.enable_theme()
+    gph.set_theme()
     assert alt.renderers.options["embed_options"] == {"actions": False}
     assert alt.renderers.options["vegalite_version"] == theme.NOTEBOOK_VEGALITE_VERSION
 
 
-def test_enable_theme_respects_a_pinned_vegalite(renderer_state):
+def test_set_theme_respects_a_pinned_vegalite(renderer_state):
     alt.renderers.enable("html", vegalite_version="6.1.0")
-    gph.enable_theme()
+    gph.set_theme()
     assert alt.renderers.options == {"vegalite_version": "6.1.0"}
 
 
 @pytest.mark.parametrize("name", ["jupyterlab", "png", "json"])
-def test_enable_theme_leaves_other_renderers_alone(renderer_state, name):
+def test_set_theme_leaves_other_renderers_alone(renderer_state, name):
     alt.renderers.enable(name)
-    gph.enable_theme()
+    gph.set_theme()
     assert alt.renderers.active == name
     assert alt.renderers.options == {}
 
 
-# ---------- CSS background behind the canvas (enable_theme) ----------
+# ---------- CSS background behind the canvas (set_theme) ----------
 # With a non-integer screen zoom, the partial redraw of the hover leaves the edge of the redrawn
 # area semi-transparent: without the background behind the canvas, a dark notebook shows gray
 # frames around the points.
@@ -434,9 +434,9 @@ def _point_chart():
     return gph.bar_chart(pd.DataFrame({"category": ["a"], "value": [1.0]}))
 
 
-def test_enable_theme_paints_the_background_behind_the_canvas(renderer_state, theme_state):
+def test_set_theme_paints_the_background_behind_the_canvas(renderer_state, theme_state):
     alt.renderers.enable("default")
-    gph.enable_theme()
+    gph.set_theme()
     html = _html(_point_chart())
     assert _canvas_rules(html) == [theme.active_background()]
     # The rule points to the div of the chart
@@ -444,17 +444,17 @@ def test_enable_theme_paints_the_background_behind_the_canvas(renderer_state, th
     assert f"#{div} canvas" in html
 
 
-def test_enable_theme_wraps_the_renderer_once(renderer_state, theme_state):
+def test_set_theme_wraps_the_renderer_once(renderer_state, theme_state):
     alt.renderers.enable("html", embed_options={"actions": False})
-    gph.enable_theme()
-    gph.enable_theme(background="#f7f7f7")
+    gph.set_theme()
+    gph.set_theme(background="#f7f7f7")
     assert _canvas_rules(_html(_point_chart())) == ["#f7f7f7"]
     assert alt.renderers.options["embed_options"] == {"actions": False}
 
 
 def test_transparent_charts_get_no_canvas_background(renderer_state, theme_state):
     alt.renderers.enable("default")
-    gph.enable_theme(background=None)
+    gph.set_theme(background=None)
     assert _canvas_rules(_html(_point_chart())) == []
 
 
@@ -467,7 +467,7 @@ def test_transparent_charts_get_no_canvas_background(renderer_state, theme_state
 def test_canvas_background_follows_the_chart(renderer_state, theme_state, background,
                                              expected):
     alt.renderers.enable("default")
-    gph.enable_theme()
+    gph.set_theme()
     chart = _point_chart().properties(background=background)
     assert _canvas_rules(_html(chart)) == expected
 
@@ -483,7 +483,7 @@ def test_notebook_vegalite_matches_streamlit():
     assert f"version:`{theme.NOTEBOOK_VEGALITE_VERSION}`" in js
 
 
-# ---------- Background of the charts in notebooks (enable_theme) ----------
+# ---------- Background of the charts in notebooks (set_theme) ----------
 
 
 def _background_of(chart) -> str:
@@ -494,36 +494,21 @@ def _background_of(chart) -> str:
 def theme_state():
     """Leaves the theme and the background as they came."""
     yield
-    gph.enable_theme()
+    gph.set_theme()
     alt.theme.enable("default")
 
 
-def test_enable_theme_paints_a_light_background(theme_state):
+def test_set_theme_paints_a_light_background(theme_state):
     # With the notebook in dark mode, the light theme over a transparent background isn't readable
-    gph.enable_theme()
+    gph.set_theme()
     chart = gph.bar_chart(pd.DataFrame({"category": ["a"], "value": [1.0]}))
     assert _background_of(chart) == theme.active_background()
 
 
-@pytest.mark.parametrize("background, expected",
-                         [("#f7f7f7", "#f7f7f7"), ("white", "white"),
-                          (None, "transparent")])
-def test_enable_theme_background_option(theme_state, background, expected):
-    gph.enable_theme(background=background)
-    chart = gph.bar_chart(pd.DataFrame({"category": ["a"], "value": [1.0]}))
-    assert _background_of(chart) == expected
-
-
-@pytest.mark.parametrize("background", ["", "  ", 0])
-def test_enable_theme_rejects_bad_backgrounds(theme_state, background):
-    with pytest.raises(ValueError, match="background"):
-        gph.enable_theme(background=background)
-
-
 def test_export_background_wins_over_the_notebook_one(theme_state):
-    # save_image/to_image decide their background (the theme's by default), not the one of enable_theme
+    # save_image/to_image decide their background (the theme's by default), not the one of set_theme
     from grapharium.core.export import _export_spec
-    gph.enable_theme(background="#f7f7f7")
+    gph.set_theme(background="#f7f7f7")
     chart = gph.bar_chart(pd.DataFrame({"category": ["a"], "value": [1.0]}))
     spec = _export_spec(chart, width=None, height=None, background=None, theme=True)
     assert spec["background"] == "transparent"

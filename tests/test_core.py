@@ -9,7 +9,6 @@ from grapharium.core import (
     add_params,
     build_tooltip,
     click_selection,
-    enable_theme,
     escape_field,
     finalize,
     hover_selection,
@@ -68,7 +67,7 @@ def test_to_long():
 
 
 def test_theme_registers():
-    enable_theme()
+    gph.set_theme()
     assert alt.theme.active == "grapharium"
     alt.theme.enable("default")
 
