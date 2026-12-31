@@ -396,6 +396,26 @@ def test_horizontal_legend_is_centered_and_wraps(position):
         assert "layout" not in spec.get("config", {}).get("legend", {})
 
 
+@pytest.mark.parametrize("position", ["top", "bottom"])
+@pytest.mark.parametrize("name, options", [
+    ("heatmap_chart", {"square_cells": True}), ("confusion_matrix_chart", {}),
+])
+def test_horizontal_legend_is_centered_on_a_square_matrix(name, options, position):
+    args, kwargs, _ = POSITIONS[name]
+
+    def is_centered(**more):
+        spec = getattr(gph, name)(*args, **{**kwargs, **options, **more}).to_dict()
+        layout = spec.get("config", {}).get("legend", {}).get("layout", {})
+        return "middle" in layout.get("expr", "")
+
+    assert is_centered(legend_position=position)
+    # Cells that fill the width, legend at a side or no legend: no config of its own
+    assert not is_centered(legend_position=position, square_cells=False)
+    assert not is_centered(legend_position=position, show_legend=False)
+    assert not is_centered(legend_position="left")
+    assert not is_centered()
+
+
 def test_horizontal_legend_stays_inside_the_chart():
     vlc = pytest.importorskip("vl_convert")
     df = pd.DataFrame({"category": [f"Category number {i}" for i in range(6)], "value": 1.0})
