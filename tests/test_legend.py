@@ -208,8 +208,9 @@ def test_show_legend_off(name):
 
 # ---------- legend_position ----------
 
-# Charts that place the legend with their own geometry: they don't have legend_position yet
-NO_POSITION = {"donut_chart", "precision_recall_chart", "prediction_error_chart",
+# Charts with a figure (a ring, a square plot) centered in the width: they place the legend at its
+# sides themselves (orient="none"), right next to it
+SELF_PLACED = {"donut_chart", "precision_recall_chart", "prediction_error_chart",
                "roc_curve_chart"}
 
 _BARS = dict(x="month", y="amount", series="kind")
@@ -231,6 +232,7 @@ POSITIONS = {
     "cluster_chart": ((DF, "kind"), dict(features=["amount", "other"]), "right"),
     "confusion_matrix_chart": (([0, 1, 1, 0], [0, 1, 0, 0]), {}, "right"),
     "connection_map_chart": ((_PLACES,), dict(series="kind", stop="month"), "right"),
+    "donut_chart": ((DF,), dict(x="kind", y="amount"), "right"),
     "dual_axis_chart": ((DF.iloc[::2],), dict(x="month", y="amount", y2="other"), "top"),
     "dumbbell_chart": ((DF,), _BARS, "top"),
     "forecast_chart": ((pd.DataFrame({"t": [1, 2, 3], "a": [1, 2, None], "f": [None, None, 3]}),),
@@ -246,7 +248,10 @@ POSITIONS = {
     "pca_variance_chart": (([0.6, 0.3, 0.1],), {}, "top"),
     "percent_stacked_bar_chart": ((DF,), _BARS, "top"),
     "point_map_chart": ((_PLACES,), dict(color="kind"), "right"),
+    "precision_recall_chart": ((Y_TRUE, {"A": Y_SCORE, "B": Y_SCORE ** 2}), {}, "right"),
+    "prediction_error_chart": ((Y_SCORE, {"A": Y_SCORE * 0.9, "B": Y_SCORE ** 2}), {}, "right"),
     "radar_chart": ((DF,), _BARS, "top-left"),
+    "roc_curve_chart": ((Y_TRUE, {"A": Y_SCORE, "B": Y_SCORE ** 2}), {}, "right"),
     "scatter_chart": ((DF,), dict(x="amount", y="other", color="kind", size="amount"), "right"),
     "stacked_bar_chart": ((DF,), _BARS, "top"),
     "surface_map_chart": ((_PLACES,), dict(value="amount"), "right"),
@@ -268,7 +273,7 @@ def _positioned(name: str, **options) -> list[dict]:
 def test_every_chart_with_a_legend_has_legend_position():
     with_legend = {name for name in gph.__all__ if name.endswith("_chart")
                    and "show_legend" in inspect.signature(getattr(gph, name)).parameters}
-    assert set(POSITIONS) == with_legend - NO_POSITION
+    assert set(POSITIONS) == with_legend
 
 
 @pytest.mark.parametrize("name", POSITIONS)
@@ -278,7 +283,8 @@ def test_legend_position(name):
         legends = _positioned(name, **({"legend_position": position} if position else {}))
         # Vega leaves out the orientation when it is its default one ("right")
         orients = {legend.get("orient", "right") for legend in legends}
-        assert orients == {position or POSITIONS[name][2]}
+        side = position or POSITIONS[name][2]
+        assert orients == {"none" if name in SELF_PLACED and side in ("left", "right") else side}
         clicks[position] = any(part.get("interactive") for legend in legends
                                for part in legend.get("encode", {}).values())
     assert len(set(clicks.values())) == 1  # the legend responds the same in every position
@@ -323,3 +329,77 @@ def test_legend_on_the_right_leaves_room_for_the_end_labels(build):
     # At the top there is nothing to avoid; with zoom/pan the names go inside the data area
     assert "offset" not in _color_legend(build(df, legend_position="top"))
     assert "offset" not in _color_legend(build(df, legend_position="right", zoom=True))
+
+
+def _at(expression, width: float, height: float) -> float:
+    """Value of a Vega expression made only of numbers, max, min, width and height."""
+    text = expression["expr"] if isinstance(expression, dict) else str(expression)
+    return eval(text, {"__builtins__": {}}, {"max": max, "min": min, "width": width,
+                                             "height": height})
+
+
+@pytest.mark.parametrize("width", [320, 500, 1400])
+@pytest.mark.parametrize("name", sorted(SELF_PLACED))
+def test_legend_next_to_a_centered_figure(name, width):
+    """At the sides: legend and figure inside the chart, without overlapping, and centered."""
+    height = 300
+    args, kwargs, _ = POSITIONS[name]
+    edges = {}
+    for side in ("left", "right"):
+        spec = getattr(gph, name)(*args, **kwargs, legend_position=side).to_dict()
+        legend_x = _at(_first_legend(spec)["legendX"], width, height)
+        if name == "donut_chart":
+            mark = spec["layer"][0]["mark"]
+            center, radius = (_at(mark[k], width, height) for k in ("x", "radius"))
+            start, end = center - radius, center + radius
+        else:
+            scale = next(layer["encoding"]["x"]["scale"] for layer in spec["layer"]
+                         if "rangeMin" in layer["encoding"]["x"].get("scale", {}))
+            start, end = (_at(scale[k], width, height) for k in ("rangeMin", "rangeMax"))
+        assert 0 <= legend_x <= width and 0 <= start < end <= width + 1e-6
+        assert legend_x < start if side == "left" else legend_x > end
+        edges[side] = (legend_x, start, end)
+    # The same block mirrored: the figure has the same size and moves away from the legend
+    left, right = edges["left"], edges["right"]
+    assert left[2] - left[1] == pytest.approx(right[2] - right[1])
+    assert left[1] > right[1]
+
+
+def _first_legend(spec: dict) -> dict:
+    return next(legend for layer in spec["layer"]
+                if (legend := layer.get("encoding", {}).get("color", {}).get("legend")))
+
+
+@pytest.mark.parametrize("position", ["top", "bottom"])
+def test_horizontal_legend_is_centered_and_wraps(position):
+    names = [f"Category number {i}" for i in range(6)]
+    df = pd.DataFrame({"category": names, "value": range(1, 7)})
+
+    def legend(width):
+        spec = gph.donut_chart(df, legend_position=position, width=width).to_dict()
+        columns = _first_legend(spec)["columns"]["expr"]
+        test, rest = columns.split(" ? ")
+        one_row, wrapped = rest.split(" : ")
+        fits = eval(test, {"__builtins__": {}}, {"width": width})
+        return int(one_row) if fits else eval(
+            wrapped, {"__builtins__": {}}, {"max": max, "floor": lambda v: v // 1, "width": width})
+
+    assert legend(1200) == 6  # in a row
+    assert 1 < legend(400) < 6  # in several
+    assert legend(100) == 1
+    config = gph.donut_chart(df, legend_position=position).to_dict()["config"]
+    assert "middle" in config["legend"]["layout"]["expr"]
+    # At the sides and without a legend, the chart has no config of its own
+    for options in ({}, {"legend_position": "left"}, {"show_legend": False,
+                                                      "legend_position": position}):
+        spec = gph.donut_chart(df, **options).to_dict()
+        assert "layout" not in spec.get("config", {}).get("legend", {})
+
+
+def test_horizontal_legend_stays_inside_the_chart():
+    vlc = pytest.importorskip("vl_convert")
+    df = pd.DataFrame({"category": [f"Category number {i}" for i in range(6)], "value": 1.0})
+    svg = vlc.vegalite_to_svg(
+        gph.donut_chart(df, legend_position="bottom", width=300, height=200).to_dict())
+    # Vega widens the drawing when something sticks out: 300 px plus the padding
+    assert float(re.search(r'<svg[^>]* width="([\d.]+)"', svg)[1]) <= 320
