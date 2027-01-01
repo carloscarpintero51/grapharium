@@ -157,6 +157,25 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "Two bands that cross mark a quadrant: no car here is both powerful and efficient. A note "
+    "names the most efficient one."
+)
+with show_code():
+    st.altair_chart(
+        gph.scatter_chart(
+            cars, x="Horsepower", y="Miles_per_Gallon", color="Origin", label="Name",
+            x_title="Horsepower", y_title="Miles per gallon", value_format=",.1f",
+            x_value_format=",.0f",
+            ref_bands=[
+                gph.RefBand(start=150, axis="x", label="Powerful"),
+                gph.RefBand(start=30, label="Efficient", color="#00A972"),
+            ],
+            notes=[gph.Note("Mazda GLC", x=65, y=46.6, position="right", distance=25)],
+        )
+    )
+
 st.subheader("Custom palette")
 st.caption(
     "Your own colors instead of the theme palette, e.g. to match a dashboard: one per "

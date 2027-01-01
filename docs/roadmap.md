@@ -13,7 +13,7 @@ first. New charts use the [chart request template](chart-request.md).
 | 1 | High | [Changelog and deprecation policy](#1-changelog-and-deprecation-policy) | Project | ⬜ |
 | 2 | High | [Tests on more Python versions](#2-tests-on-more-python-versions) | Project | ⬜ |
 | 3 | High | [Reference lines in bars and boxplots](#3-reference-lines-in-bars-and-boxplots) | All charts | ✅ |
-| 4 | High | [Bands and notes](#4-bands-and-notes) | All charts | ⬜ |
+| 4 | High | [Bands and notes](#4-bands-and-notes) | All charts | 🟡 |
 | 5 | High | [Language and regional formats](#5-language-and-regional-formats) | All charts | ⬜ |
 | 6 | Medium | [Stacked area chart](#6-stacked-area-chart) | New chart | ⬜ |
 | 7 | Medium | [Violin and ridgeline charts](#7-violin-and-ridgeline-charts) | New chart | ⬜ |
@@ -58,7 +58,7 @@ Two more annotations, used the same way as `RefLine`:
 - `RefBand`: a shaded range on an axis, such as a target range, a recession or a season.
 - `Note`: a short text anchored to a point of the chart.
 
-They start in the line and scatter charts and then reach the rest.
+Available in the line and scatter charts (`ref_bands` and `notes`). Pending: the rest.
 
 ### 5. Language and regional formats
 

@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 import grapharium as gph
-from grapharium.core import RefLine, static_domains
+from grapharium.core import Note, RefBand, RefLine, static_domains
 from grapharium.correlation import scatter as scatter_module
 from grapharium.custom import extremes_line as extremes_module
 from grapharium.evolution import dual_axis as dual_axis_module
@@ -77,6 +77,9 @@ CASES = {
     "scatter_log": (scatter_module, lambda: gph.scatter_chart(POINTS, log_x=True, log_y=True)),
     "scatter_ref_outside": (scatter_module, lambda: gph.scatter_chart(
         POINTS, ref_lines=[RefLine(200, axis="y"), RefLine(-10, axis="x")])),
+    "scatter_bands_and_notes": (scatter_module, lambda: gph.scatter_chart(
+        POINTS, ref_bands=[RefBand(150, 250), RefBand(end=-10, axis="x")],
+        notes=[Note("far", 300, -40)])),
     "scatter_x_domain": (scatter_module, lambda: gph.scatter_chart(POINTS, x_domain=(0, None))),
     "scatter_labels": (scatter_module, lambda: gph.scatter_chart(
         POINTS, label="name", show_labels=True, max_labels=5)),
@@ -104,6 +107,9 @@ CASES = {
         SERIES, series="series", end_labels="both", auto_scale_y=True)),
     "line_ref": (line_module, lambda: gph.line_chart(
         SERIES, series="series", ref_lines=[RefLine(100), RefLine("mean", series="A")])),
+    "line_bands_and_notes": (line_module, lambda: gph.line_chart(
+        SERIES, series="series", notes=[Note("far", "2030-01-01", 900)],
+        ref_bands=[RefBand(start=1000), RefBand("2020-01-01", "2020-06-01", axis="x")])),
     "line_dash": (line_module, lambda: gph.line_chart(
         SERIES, series="series", line_dash={"B": "dashed"})),
     "line_numeric_x": (line_module, lambda: gph.line_chart(

@@ -35,6 +35,13 @@ from grapharium.core.layout import (
     get_renderer,
     with_renderer,
 )
+from grapharium.core.annotations import (
+    Note,
+    RefBand,
+    band_label_room,
+    note_layers,
+    ref_band_layers,
+)
 from grapharium.core.reference import RefLine, ref_line_layers, ref_text_room
 from grapharium.core.theme import (
     GridStyle,
@@ -47,10 +54,10 @@ from grapharium.core.theme import (
 
 __all__ = [
     "CANVAS_MIN_ROWS", "CHART_PADDING", "EXPORT_WIDTH", "ImageFormat", "NO_PADDING", "PLAIN_DRAG", "SHIFT_DRAG", "ChartWidth", "GridStyle",
-    "LineDash", "Orientation", "Palette", "PointShape", "RefLine", "Renderer", "ValueFormat", "add_params", "approx_text_len",
+    "LineDash", "Orientation", "Palette", "Note", "PointShape", "RefBand", "RefLine", "Renderer", "ValueFormat", "add_params", "approx_text_len",
     "build_tooltip", "click_radius", "click_selection", "data_rows", "escape_field", "finalize",
     "format_value", "get_renderer",
-    "grid_kwargs", "hover_selection", "legend_selection", "ref_line_layers", "ref_text_room", "reset_palette",
+    "grid_kwargs", "hover_selection", "legend_selection", "band_label_room", "note_layers", "ref_band_layers", "ref_line_layers", "ref_text_room", "reset_palette",
     "save_image", "scale_selection",
     "set_grid_style", "set_hover", "set_palette", "set_theme", "static_domains", "to_image", "to_long", "top_n_mask", "value_axis", "with_renderer",
 ]

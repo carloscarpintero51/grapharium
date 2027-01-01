@@ -19,10 +19,13 @@ import pandas as pd
 from grapharium.core import (
     PLAIN_DRAG,
     ChartWidth,
+    Note,
     PointShape,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
+    band_label_room,
     build_tooltip,
     click_radius,
     click_selection,
@@ -30,6 +33,8 @@ from grapharium.core import (
     finalize,
     hover_selection,
     legend_selection,
+    note_layers,
+    ref_band_layers,
     ref_line_layers,
     scale_selection,
     static_domains,
@@ -117,6 +122,8 @@ def scatter_chart(
     legend_highlight: bool = True,
     legend_zoom: bool = False,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
     show_labels: bool = False,
     max_labels: int | None = None,
 ) -> alt.LayerChart:
@@ -243,12 +250,17 @@ def scatter_chart(
         an empty space or a double click show them all again; shift+click adds several. The
         legend keeps all the categories and the size of the bubbles doesn't change. Axes with
         x_domain / y_domain don't adjust, nor do those moved with zoom/pan (double click
-        brings them back). Reference lines are not filtered. Only with categorical colors and
-        a legend; it replaces legend_highlight.
+        brings them back). Reference lines, bands and notes are not filtered. Only with
+        categorical colors and a legend; it replaces legend_highlight.
     ref_lines : reference lines (list of core.RefLine or dicts with its fields), on both
         axes: horizontal (axis="y") or vertical (axis="x"), at a fixed value or at a statistic
         of the data ("mean", "median", "min", "max"), of all the points or of one category of
         `color` (RefLine.series). See core.RefLine.
+    ref_bands : shaded ranges of one of the axes, below the points (list of core.RefBand or dicts
+        with its fields). Two that cross mark a quadrant. Their limits count for the domain of
+        the axis. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), to explain
+        an outlier. See core.Note.
     show_labels : writes the `label` of each point next to it (requires `label`): above to the
         right, or to the left in the points near the right edge.
     max_labels : with show_labels, writes only the n points farthest from the center of the
@@ -350,9 +362,10 @@ def scatter_chart(
     tooltip = _tooltip(x, y, color, color_kind, size, label, x_title, y_title,
                        color_title, size_title, value_format, x_format, tooltip_fields)
     stroke = {} if filled else {"strokeWidth": _HOLLOW_WIDTH}
-    layers = []
 
-    # 1. Reference lines: the rules below the points, the texts at the end
+    # 1. Bands and reference lines: below the points; their texts, at the end
+    layers, band_texts = ref_band_layers(ref_bands, x_channel=x_channel, y_channel=y_channel,
+                                         x_kind="Q", clip=clip)
     ref_rules, ref_texts = ref_line_layers(
         ref_lines, x_channel=x_channel, y_channel=y_channel, x_kind="Q",
         values=data[y], x_values=data[x],
@@ -362,6 +375,7 @@ def scatter_chart(
             if color_kind == "N" else None
         ),
         value_format=value_format, x_format=x_format, clip=clip,
+        text_top=band_label_room(ref_bands),
     )
     layers += ref_rules
 
@@ -406,7 +420,8 @@ def scatter_chart(
                         text=alt.Text(field=escape_field(label), type="nominal"),
                         opacity=label_opacity)
             )
-    layers += ref_texts
+    layers += band_texts + ref_texts
+    layers += note_layers(notes, x_channel=x_channel, y_channel=y_channel, x_kind="Q", clip=clip)
 
     chart = alt.layer(*layers)
     if not legend_zoom:

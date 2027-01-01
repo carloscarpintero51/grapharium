@@ -102,6 +102,27 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "A band shades a period (the 2007-2009 recession) or a range of values, and a note explains "
+    "one point. From a distance of 20 px, a line joins the note with its point."
+)
+with show_code():
+    st.altair_chart(
+        gph.line_chart(
+            goog, x="date", y="price", value_format="$,.2f", axis_format="$,.0f",
+            date_format="%b %Y", y_title="GOOG price",
+            ref_bands=[
+                gph.RefBand("2007-12-01", "2009-06-01", axis="x", label="Recession"),
+                gph.RefBand(start=600, label="Over $600", color="#00A972"),
+            ],
+            notes=[
+                gph.Note("Peak\n$707", x="2007-10-01", y=707, position="left",
+                         distance=30),
+            ],
+        )
+    )
+
 st.subheader("Markers on a category axis")
 st.caption(
     "Months as categories, one line per year, square markers and both grids: the x one "
