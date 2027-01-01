@@ -27,7 +27,12 @@ CHARTS = {
     "forecast": lambda **kw: gph.forecast_chart(FORECAST, **KW, **kw),
 }
 # The layers of each axis of dual_axis go in a group: its tests are apart
-ALL = {**CHARTS, "dual_axis": lambda **kw: gph.dual_axis_chart(DUAL_NUMBERS, **KW, **kw)}
+ALL = {
+    **CHARTS,
+    "dual_axis": lambda **kw: gph.dual_axis_chart(DUAL_NUMBERS, **KW, **kw),
+    "histogram": lambda **kw: gph.histogram_chart(NUMBERS, x="date", weight="value", bin_width=2,
+                                                  **KW, **kw),  # heights of 11, 15, 19, 23, 27
+}
 
 
 def _rows(spec: dict, layer: dict) -> list[dict]:
@@ -273,7 +278,7 @@ def test_series_gives_its_color(name):
 def test_series_errors():
     for item in ({"ref_bands": [gph.RefBand(1, 2, series="nope")]},
                  {"notes": [gph.Note("n", 2, 7, series="nope")]}):
-        for chart in (CHARTS["scatter"], CHARTS["forecast"], ALL["dual_axis"]):
+        for chart in (CHARTS["scatter"], CHARTS["forecast"], ALL["dual_axis"], ALL["histogram"]):
             with pytest.raises(ValueError, match="series"):
                 chart(**item)
 
@@ -361,3 +366,73 @@ def test_on_categories():
     assert kept == [gph.RefBand(1, 2), gph.Note("n", "Jan", 1), RefLine(3),
                     RefLine("Jan", axis="x")]
     assert on_categories([gph.Note("n", 2, 1)], [1, 2]) == [gph.Note("n", 2, 1)]
+
+
+# ---------- Histogram ----------
+
+def _text_positions(chart) -> dict[str, tuple[float, float]]:
+    svg = vlc.vegalite_to_svg(chart.to_dict())
+    found = re.findall(r'<text[^>]*transform="translate\(([-\d.]+),([-\d.]+)\)[^>]*>([^<]+)<', svg)
+    return {text: (float(x), float(y)) for x, y, text in found}
+
+
+def test_histogram_bands_are_below_the_bars():
+    spec = ALL["histogram"](ref_bands=[gph.RefBand(2, 4, axis="x", label="Range")],
+                            ref_lines=[gph.RefLine(7)], notes=[gph.Note("n", 3, 15)]).to_dict()
+    marks = [layer["mark"]["type"] for layer in spec["layer"]]
+    assert marks == ["rect", "bar", "rule", "text", "point", "text"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"series": "s"}, {"series": "s", "series_mode": "overlay", "display": "both"},
+    {"series": "s", "display": "curve", "zoom": True}, {"threshold": 4}, {"show_labels": True},
+    {"color_scheme": "sequential", "pan": True}, {"stat": "percent"},
+])
+def test_histogram_modes(kwargs):
+    df = NUMBERS.assign(s=["a", "b"] * 5)
+    color = {"series": "b"} if "series" in kwargs else {}
+    chart = gph.histogram_chart(
+        df, x="date", ref_bands=[gph.RefBand(2, 4, axis="x", label="Range", **color),
+                                 gph.RefBand(0.1, 0.2, label="Heights")],
+        notes=[gph.Note("n", 3, 0.2, **color)], ref_lines=[gph.RefLine(5, axis="x", label="L")],
+        **KW, **kwargs)
+    vlc.vegalite_to_vega(chart.to_dict())
+    expected = {"expr": "scale('color', \"b\")"} if color else theme.NEUTRAL
+    assert _bands(chart)[0]["mark"]["color"] == expected
+    assert _layers(chart, "text", "_gph_note_x")[0]["mark"]["color"] == expected
+    legends = [layer["encoding"]["color"].get("legend") for layer in chart.to_dict()["layer"]
+               if layer.get("encoding", {}).get("color", {}).get("field")]
+    assert bool(legends and legends[0]) == bool(color or "threshold" in kwargs)
+
+
+def test_histogram_notes_and_band_labels_fit_above_the_bars():
+    chart = ALL["histogram"](ref_bands=[gph.RefBand(6, 10, axis="x", label="Range")],
+                             notes=[gph.Note("Peak", 9, 27), gph.Note("Low\nstart", 1, 11)])
+    at = _text_positions(chart)
+    assert at["Range"][1] + 14 <= at["Peak"][1] - 9  # the label of the band, above the note
+
+
+def test_histogram_note_leaves_the_label_of_its_bar_in_between():
+    def text_at(y, **kwargs):
+        chart = ALL["histogram"](show_labels=True, notes=[gph.Note("n", 9, y)], **kwargs)
+        return _layers(chart, "text", "_gph_note_x")[0]["mark"]["dy"]
+
+    assert text_at(27) == -26 and text_at(15) == -10
+    assert ALL["histogram"](notes=[gph.Note("n", 9, 27, position="left")], show_labels=True)
+
+
+def test_histogram_axis_reaches_the_heights_with_labels():
+    """With labels the domain is fixed: what is higher than the bars counts too."""
+    for kwargs in ({"ref_bands": [gph.RefBand(40, 60)]}, {"notes": [gph.Note("n", 3, 60)]},
+                   {"ref_lines": [gph.RefLine(60)]}):
+        spec = ALL["histogram"](show_labels=True, **kwargs).to_dict()
+        domain = next(layer["encoding"]["y"]["scale"]["domain"] for layer in spec["layer"]
+                      if layer["mark"]["type"] == "bar")
+        assert domain[1] >= 60
+
+
+def test_histogram_empty_data():
+    chart = gph.histogram_chart(NUMBERS.iloc[:0], x="date", notes=[gph.Note("n", 2, 7)],
+                                ref_bands=[gph.RefBand(6, 8, label="Range")], show_labels=True)
+    assert len(_bands(chart)) == 1
+    vlc.vegalite_to_vega(chart.to_dict())

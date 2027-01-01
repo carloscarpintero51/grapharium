@@ -26,6 +26,7 @@ from grapharium.core import (
     add_params,
     approx_text_len,
     as_list,
+    band_label_room,
     build_tooltip,
     click_selection,
     hover_selection,
@@ -408,7 +409,8 @@ def color_encoding(
         other could be picked.
     palette : alt.Scale arguments of a custom palette (core.theme.palette_scale).
         None or {} = the theme's palette.
-    legend_offset : px from the data area to the legend (ref_legend_offset). None = Vega's.
+    legend_offset : px from the data area to the legend (Annotations.legend_offset). None =
+        Vega's.
     """
     offset = {} if legend_offset is None else {"offset": legend_offset}
     scale = dict(palette or {})
@@ -433,7 +435,7 @@ def ref_layers(
     groups: pd.Series | None = None,
     series_colors: dict | None = None,
     clip: bool = False,
-    text_outside: bool = True,
+    text_top: float = 0,
 ) -> tuple[list[alt.Chart], list[alt.Chart]]:
     """
     Reference lines of a chart with a category axis: (rules, texts), always on the value axis
@@ -456,7 +458,8 @@ def ref_layers(
     return ref_line_layers(
         lines, x_channel=value_enc, y_channel=value_enc, x_kind="Q",
         values=values, x_values=values, groups=groups, series_colors=series_colors,
-        value_format=value_format, x_format=value_format, clip=clip, text_outside=text_outside,
+        value_format=value_format, x_format=value_format, clip=clip, text_outside=True,
+        text_top=text_top,
     )
 
 
@@ -468,6 +471,7 @@ class BarNotes:
     rooms: list[float]  # px taken next to each one by the label of its bar
     high: list[tuple[float, float]]  # room after the positive end: (px, share of the range free)
     low: list[tuple[float, float]]  # same, before the negative one
+    extent: tuple[float, float]  # lowest and highest value drawn, with those of the notes
 
 
 def bar_notes(
@@ -478,34 +482,53 @@ def bar_notes(
     orientation: Orientation,
     date_format: str,
     extent: tuple[float, float],
-    labels: dict[Any, tuple[float, float]] | None = None,
+    labels: dict[Any, list[tuple[float, float]]] | None = None,
+    spans: dict[Any, tuple[float, float]] | None = None,
 ) -> BarNotes:
     """
     The notes on the categories of the chart (`order`), each one on a side of its point: without
     `position`, beyond the end of the bar (away from 0), where nothing covers it.
 
     extent : lowest and highest value drawn.
-    labels : {category: (value of its end, px)} of the bars with a label (bar_labels), which the
-        notes on their end leave in between. With bars by series, {(category, series): ...}.
+    labels : {category: [(value, px), ...]} with the labels at the ends of each bar (bar_labels),
+        which the notes on that end leave in between. With bars by series,
+        {(category, series): ...}.
+    spans : {category: (lowest, highest)} of marks that don't start at 0 (boxes, dumbbells), also
+        by (category, series). The notes go away from them, and those inside go to one side,
+        across the axis of values. None = bars, from 0.
     """
-    up, down = ("top", "bottom") if orientation == "vertical" else ("right", "left")
+    vertical = orientation == "vertical"
+    up, down, across = ("top", "bottom", "right") if vertical else ("right", "left", "top")
     values = [pd.to_numeric(note.y, errors="coerce") for note in as_list(notes, Note)]
-    low, high = (pick([0.0, *extent, *(v for v in values if pd.notna(v))]) for pick in (min, max))
+    drawn = [*extent, *(v for v in values if pd.notna(v)), *([0.0] if spans is None else [])]
+    low, high = min(drawn), max(drawn)
     span = high - low
-    out = BarNotes([], [], [], [])
+    out = BarNotes([], [], [], [], (low, high))
+
+    def of(table: dict | None, note: Note, missing: Any) -> Any:
+        """What `table` has for the mark of the note: that of its series or the whole category."""
+        table = table or {}
+        return table.get((note.x, note.series), table.get(note.x, missing))
+
     for note in on_categories(as_list(notes, Note), order, category_label(df[x], date_format)):
         if pd.isna(note.y):
             continue
         value = pd.to_numeric(note.y, errors="coerce")
         if pd.isna(value):
             raise ValueError(f"Note.y must be a number; got {note.y!r}")
-        beyond = up if value >= 0 else down
+        start, end = of(spans, note, (0.0, 0.0))
+        # Close to an end counts as on it: the value of a note is usually rounded
+        near = _NOTE_NEAR * span if spans else 0
+        if value >= end or end - value <= min(near, value - start):
+            beyond = up
+        else:
+            beyond = down if value - start <= near else across
         note = replace(note, position=note.position or beyond)
-        end, px = (labels or {}).get((note.x, note.series), (labels or {}).get(note.x, (0, 0)))
-        room = px if note.position == beyond and abs(end - value) <= _NOTE_NEAR * span else 0
+        room = max((px for at, px in of(labels, note, [])
+                    if note.position == beyond and abs(at - value) <= _NOTE_NEAR * span), default=0)
         out.notes.append(note)
         out.rooms.append(room)
-        need = room + note_size(note, "y" if orientation == "vertical" else "x")
+        need = room + note_size(note, "y" if vertical else "x")
         for side, free, rows in ((up, high - value, out.high), (down, value - low, out.low)):
             share = free / span if span else 0
             if note.position == side and share < 1:
@@ -516,9 +539,9 @@ def bar_notes(
 def bar_labels(
     keys: Iterable, ends: Iterable[float], values: Iterable[float], value_format: str,
     orientation: Orientation, gap: float = 0,
-) -> dict[Any, tuple[float, float]]:
-    """{key: (end of the bar, px of its label)}, for bar_notes. `gap`: see label_px."""
-    return {key: (float(end), label_px([value], value_format, orientation, gap))
+) -> dict[Any, list[tuple[float, float]]]:
+    """{key: [(end of the bar, px of its label)]}, for bar_notes. `gap`: see label_px."""
+    return {key: [(float(end), label_px([value], value_format, orientation, gap))]
             for key, end, value in zip(keys, ends, values)}
 
 
@@ -535,7 +558,7 @@ class Annotations:
 
     bands: list[alt.Chart]  # below the bars
     rules: list[alt.Chart]  # over the bars, below the labels
-    texts: list[alt.Chart]  # of the lines and the bands, outside the data area
+    texts: list[alt.Chart]  # of the lines and the bands
     notes: list[alt.Chart]  # over everything, below the hover strip
     series_notes: list[alt.Chart]  # those of a series: they have the SERIES column
     fix_order: bool  # some layer only has some categories (category_encoding)
@@ -564,32 +587,35 @@ def annotations(
     notes: BarNotes,
     values: pd.Series,
     value_format: str,
-    extent: tuple[float, float],
     date_format: str,
     gap: float,
     groups: pd.Series | None = None,
     colors: dict | None = None,
-    series_shift: Callable[[Any], str] | None = None,
+    series_shift: Callable[[Any], str | None] | None = None,
+    clip: bool = False,
 ) -> Annotations:
     """
-    Reference lines, bands and notes of a bar chart. Their x is the category and their y the value,
-    whatever the orientation (the lines always go on the value axis).
+    Reference lines, bands and notes of a bar chart (or of boxes, dumbbells...). Their x is the
+    category and their y the value, whatever the orientation (the lines always go on the value
+    axis).
 
     df, x, date_format : to find the category of a date, which the chart writes as text.
     order : categories of the chart. Bands and notes on another one are left out.
     category_enc / value_enc : encoding of a field on each axis, the same as that of the bars.
     values, groups, value_format : see ref_layers. groups = None: RefLine.series isn't available.
-    extent : lowest and highest value drawn.
     gap : that of category_encoding: the bands cover the gap between their categories.
     colors : color of each series, for the `series` of the bands, the notes and the lines. None =
         there are no series.
     series_shift : see note_layers.
+    clip : clips everything to the data area (with zoom/pan).
 
     The texts go outside the data area, or the bars would cover them. Those of the lines and of the
-    bands over the values share the same side, so they are placed together (ref_line_layers).
+    bands over the values share the same side, so they are placed together (ref_line_layers). With
+    `clip` they go inside, or they would be cut.
     """
     horizontal = orientation == "horizontal"
-    low, high = min(extent[0], 0.0), max(extent[1], 0.0)
+    outside = not clip
+    low, high = notes.extent
     shown_bands = on_categories(as_list(ref_bands, RefBand), order,
                                 category_label(df[x], date_format))
     shown_notes = notes.notes
@@ -598,33 +624,34 @@ def annotations(
     # in horizontal charts and in its middle in vertical ones
     labels = []
     for band in shown_bands:
-        if band.axis != "x" and band.label:
+        if outside and band.axis != "x" and band.label:
             limits = [pd.to_numeric(v, errors="coerce") for v in (band.start, band.end)]
             start = min(low, limits[1]) if pd.isna(limits[0]) else limits[0]
             end = max(high, limits[0]) if pd.isna(limits[1]) else limits[1]
             color = band.color or (colors or {}).get(band.series)
             labels.append(RefLine(min(start, end) if horizontal else (start + end) / 2,
                                   label=band.label, color=color, width=0))
-    rules, texts = ref_layers(chart, [*as_list(ref_lines, RefLine), *labels], value_enc,
-                              orientation, values, value_format, groups=groups,
-                              series_colors=colors)
-
     # To the channels of the drawing: in horizontal charts the value goes on x
     if horizontal:
         other = {"x": "y", "y": "x"}
         shown_bands = [replace(band, axis=other.get(band.axis, band.axis)) for band in shown_bands]
         shown_notes = [replace(note, x=note.y, y=note.x) for note in shown_notes]
     category_axis = "y" if horizontal else "x"
-    shown_bands = [band if band.axis == category_axis else replace(band, label=None)
-                   for band in shown_bands]
+    if outside:
+        shown_bands = [band if band.axis == category_axis else replace(band, label=None)
+                       for band in shown_bands]
+    rules, texts = ref_layers(chart, [*as_list(ref_lines, RefLine), *labels], value_enc,
+                              orientation, values, value_format, groups=groups,
+                              series_colors=colors, clip=clip,
+                              text_top=0 if outside else band_label_room(shown_bands))
     axes = {
         "x_channel": value_enc if horizontal else category_enc,
         "y_channel": category_enc if horizontal else value_enc,
         "x_kind": "Q" if horizontal else "N", "y_kind": "N" if horizontal else "Q",
-        "series_colors": colors,
+        "series_colors": colors, "clip": clip,
     }
 
-    bands, band_texts = ref_band_layers(shown_bands, **axes, text_outside=True,
+    bands, band_texts = ref_band_layers(shown_bands, **axes, text_outside=outside,
                                         category_pad=gap / 2 / (1 - gap))
 
     def draw(with_series: bool) -> list[alt.Chart]:
@@ -638,6 +665,8 @@ def annotations(
     label_px = 0 if not names else (
         max(map(text_width, names)) + 4 if horizontal else _BAND_TEXT_PX)
     lines_px = ref_text_room(texts, "x" if horizontal else "y")
+    if not outside:
+        label_px = lines_px = 0
     return Annotations(
         bands=bands, rules=rules, texts=texts + band_texts, notes=draw(False),
         series_notes=draw(True),
@@ -650,17 +679,6 @@ def annotations(
 def series_colors(series_order: list) -> dict:
     """Color of each series, read from the color scale of the chart (for ref_layers)."""
     return {s: theme.scale_color(s) for s in series_order}
-
-
-def ref_legend_offset(
-    texts: list[alt.Chart], orientation: Orientation, position: LegendPosition,
-) -> float | None:
-    """
-    Offset of the legend (px) so it doesn't cover the texts of the reference lines, which go
-    above the data area in horizontal charts and to its right in vertical ones. None = Vega's.
-    """
-    axis, side = ("x", "top") if orientation == "horizontal" else ("y", "right")
-    return ref_text_room(texts, axis) + LEGEND_GAP if texts and position == side else None
 
 
 def selections(

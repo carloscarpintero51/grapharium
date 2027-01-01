@@ -237,7 +237,7 @@ def bar_chart(
         "bar_chart", df, x, order,
         lambda field: b.category_encoding(field, order, x_title, orientation, band_gap, True),
         value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
-        values=data[y], value_format=value_format, extent=(low, high),
+        values=data[y], value_format=value_format,
         date_format=date_format,
         gap=band_gap,
     )

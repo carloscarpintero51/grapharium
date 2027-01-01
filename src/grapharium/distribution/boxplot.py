@@ -6,8 +6,9 @@ The statistics are computed in pandas (no transform_aggregate and no Vega-Lite
 mark_boxplot, which aggregates on its own): this way the tooltip, the labels and the
 outliers come from the same figures.
 
-Layers, from bottom to top: reference lines, whiskers (rule and cap), box, median, mean,
-observations, outliers, Q1 / median / Q3 labels and the texts of the reference lines.
+Layers, from bottom to top: bands, reference lines, whiskers (rule and cap), box, median, mean,
+observations, outliers, Q1 / median / Q3 labels, the texts of the lines and the bands, and the
+notes.
 
 Placement: the boxes are spread within the band of each category with a continuous
 offset (xOffset / yOffset with domain [-1, 1], where -1 is the start of the band and 1
@@ -32,7 +33,9 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
@@ -132,6 +135,8 @@ def boxplot_chart(
     color_midpoint: float = 0,
     color_title: str | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Box and whiskers: the five-number summary (minimum, Q1, median, Q3, maximum) of a
@@ -264,6 +269,17 @@ def boxplot_chart(
         whatever RefLine.axis is, below the boxes and with their text outside the data area
         (inside with zoom/pan, which clips it). legend_zoom doesn't filter them (they keep
         their value within the axis). See core.RefLine.
+    ref_bands : shaded ranges behind the boxes (list of core.RefBand or dicts with its fields):
+        of values (axis="y", the default: a normal range) or of categories (axis="x"), whatever the
+        orientation. A band on a category that isn't in the chart isn't drawn. Their text goes
+        outside the data area (inside with zoom/pan). See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        category in `x` and the value in `y`, whatever the orientation. With Note.series, on the
+        box of that series and in its color (gray with continuous colors); otherwise, at the center
+        of the category. Without Note.position, a note beyond the whiskers goes away from the box
+        and one within them goes to its side: to clear the box, increase Note.distance. A note on a
+        category that isn't in the chart isn't drawn. With legend_zoom, the notes of a hidden
+        series are hidden too. See core.Note.
 
     Out of scope: sorting the boxes by their median (they come in the order of `df`), the
     notches of the confidence interval and the logarithmic scale.
@@ -301,17 +317,41 @@ def boxplot_chart(
     clip = zoom or pan  # with zoom/pan the marks must not leave the data area
     axis = value_axis(axis_format, show_value_axis, show_grid)
     value_key = "y" if orientation == "vertical" else "x"
-    ref_rules, ref_texts = b.ref_layers(
-        "boxplot_chart", ref_lines,
-        lambda field: _value(field, None, y_title, axis, orientation)[value_key],
-        orientation, values[y], value_format, groups=values[_SERIES] if series else None,
-        # With a continuous scale the series have no color: their lines are gray
-        series_colors=None if numeric_color else b.series_colors(series_order), clip=clip,
+    band = f"bandwidth('{_cat_key(orientation)}')"
+    extent = (float(values[y].min()), float(values[y].max())) if len(values) else (0.0, 0.0)
+    box_notes = b.bar_notes(notes, df, x, order, orientation, date_format, extent,
+                            spans=_whisker_spans(stats, x))
+    # zero=False: the axis fits the data. The boxes are bars and Vega-Lite includes 0 in the scale
+    # of bars, which would flatten boxes far from 0 (e.g. weights between 3 and 6 kg)
+    scale = b.label_scale(orientation, notes=box_notes)
+    if scale is None:
+        scale = alt.Scale(zero=False)
+    else:  # the axis ends before the data area: see value_encoding
+        scale.zero, axis.labelFlush = False, False
+
+    def note_shift(name: str | None) -> str | None:
+        """Px from the center of the category to the box of a note (see note_layers)."""
+        if name is None and (series or not box_shift):
+            return None
+        # Read from the scale of the offset: in horizontal charts its direction depends on the
+        # version of Vega-Lite (up in that of Streamlit, down when exporting)
+        place = centers.get(name, 0) + box_shift
+        return f"(scale('{_off_key(orientation)}', {place:.6g}) - {band} / 2)"
+
+    marks = b.annotations(
+        "boxplot_chart", df, x, order,
+        lambda field: _category(field, order, x_title, orientation, fix_order=True),
+        lambda field: _value(field, None, y_title, axis, orientation, scale)[value_key],
+        orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=box_notes,
+        values=values[y], value_format=value_format, date_format=date_format, gap=b.PADDING,
+        groups=values[_SERIES] if series else None,
+        # With a continuous scale the series have no color: what is theirs is gray
+        colors=(None if not series else dict.fromkeys(series_order, theme.NEUTRAL)
+                if numeric_color else b.series_colors(series_order)),
+        series_shift=note_shift, clip=clip,
     )
-    legend_offset = (None if clip
-                     else b.ref_legend_offset(ref_texts, orientation, legend_position))
     legend = _legend(show_legend, legend_position, numeric_color, series, value_format,
-                     legend_offset)
+                     marks.legend_offset(legend_position))
     legend_zoom = bool(legend_zoom and series and legend is not None and not numeric_color)
     color = _color(color_scheme, series_order, palette, reverse_palette, color_midpoint,
                    color_title, legend, fixed_domain=legend_zoom)
@@ -336,31 +376,34 @@ def boxplot_chart(
     # With legend_zoom the legend doesn't dim: it hides (filters the data of each layer)
     dim_legend = None if legend_zoom else legend_param
 
-    def source(data: pd.DataFrame) -> alt.Chart:
+    def by_legend(chart: alt.Chart) -> alt.Chart:
         """
-        Layer over `data`. With legend_zoom, only with the series chosen in the legend (all
-        of them if there is none): Vega-Lite computes the axis domain with what is left.
+        With legend_zoom, keeps in the layer only the series chosen in the legend (all of them
+        if there is none): Vega-Lite computes the axis domain with what is left.
         """
-        chart = alt.Chart(data)
         return chart.transform_filter(legend_param) if legend_zoom else chart
+
+    def source(data: pd.DataFrame) -> alt.Chart:
+        """Layer over `data`, filtered by the legend."""
+        return by_legend(alt.Chart(data))
     scales = scale_selection(zoom, pan,
                              encodings=[value_key])
 
-    category = _category(x, order, x_title, orientation)
+    category = _category(x, order, x_title, orientation, marks.fix_order)
     offset = _offset_channel(orientation)
-    band = f"bandwidth('{'x' if orientation == 'vertical' else 'y'}')"
     box_size = alt.expr(f"{band} * {box_frac:.6f}")
     cap_size = alt.expr(f"{band} * {box_frac * _CAP:.6f}")
     dim = b.bar_opacity(hover, click, dim_legend)
 
     def place(field: str, field2: str | None = None) -> dict:
         """Position channels of a layer: category, offset and value(s)."""
-        return {**_value(field, field2, y_title, axis, orientation),
+        return {**_value(field, field2, y_title, axis, orientation, scale),
                 _cat_key(orientation): category, _off_key(orientation): offset}
 
     whiskers = _whisker_frame(stats, x)
     layers = [
-        *ref_rules,  # below everything: the boxes are translucent and don't hide them
+        # Below everything: the boxes are translucent and don't hide them
+        *marks.bands, *marks.rules,
         # 1. Whiskers: the rule from the box outwards and its cap. The rule is the first layer
         #    with color: it carries the legend selection.
         add_params(
@@ -430,7 +473,7 @@ def boxplot_chart(
                        **_label_place(orientation, band, box_frac))
             .encode(text=f"{_TEXT}:N", opacity=dim, **place(_VALUE))
         )
-    layers += ref_texts
+    layers += marks.texts + marks.notes + [by_legend(note) for note in marks.series_notes]
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 
@@ -584,6 +627,16 @@ def _offsets(series_values: pd.Series, centers: dict, shift: float) -> pd.Series
     return series_values.map(centers).astype("float64") + shift
 
 
+def _whisker_spans(stats: pd.DataFrame, x: str) -> dict:
+    """Ends of the whiskers of each category and of each (category, series), for bar_notes."""
+    spans = {}
+    for category, name, low, high in zip(stats[x], stats[_SERIES], stats[_LO], stats[_HI]):
+        spans[category, name] = (low, high)
+        first = spans.get(category, (low, high))
+        spans[category] = (min(first[0], low), max(first[1], high))
+    return spans
+
+
 def _whisker_frame(stats: pd.DataFrame, x: str) -> pd.DataFrame:
     """Two rows per box (lower and upper whisker): from the box (_FROM) to its end (_TO),
     which is where the cap goes."""
@@ -652,11 +705,12 @@ def _off_key(orientation: Orientation) -> str:
 
 
 def _category(
-    x: str, order: list, title: str | None, orientation: Orientation,
+    x: str, order: list, title: str | None, orientation: Orientation, fix_order: bool = False,
 ) -> alt.X | alt.Y:
-    """Category axis in input order, shared by all the layers."""
+    """Category axis in input order, shared by all the layers. fix_order: see category_encoding."""
+    domain = {"domain": order} if fix_order else {}
     kwargs = {"field": escape_field(x), "type": "nominal", "sort": order, "title": title,
-              "scale": alt.Scale(paddingInner=b.PADDING)}
+              "scale": alt.Scale(paddingInner=b.PADDING, **domain)}
     if orientation == "vertical":
         return alt.X(axis=alt.Axis(labelAngle=0, labelLimit=120, labelOverlap=True),
                      **kwargs)
@@ -679,20 +733,18 @@ def _value(
     title: str | None,
     axis: alt.Axis,
     orientation: Orientation,
+    scale: alt.Scale,
 ) -> dict:
     """
     Channel (or channels) of the value axis. The title is always written, even when it is
     None: each layer draws a different column and, without an explicit title, Vega-Lite
     would join the names of all of them ("q1, q3, median...") when merging the axes.
-
-    zero=False: the axis fits the data. The boxes are bars and Vega-Lite includes 0 in the
-    scale of bars, which would flatten boxes far from 0 (e.g. weights between 3 and 6 kg).
     """
     key = "y" if orientation == "vertical" else "x"
     channel = alt.Y if orientation == "vertical" else alt.X
     channel2 = alt.Y2 if orientation == "vertical" else alt.X2
     encoding = {key: channel(field=escape_field(field), type="quantitative", title=title,
-                             axis=axis, scale=alt.Scale(zero=False))}
+                             axis=axis, scale=scale)}
     if field2:
         encoding[f"{key}2"] = channel2(field=escape_field(field2))
     return encoding
@@ -707,7 +759,7 @@ def _legend(
     the top edge), so it never covers a box. None = no legend, also when there is
     nothing to show (categorical colors without `series`).
 
-    offset : px from the data area (b.ref_legend_offset). None = Vega's.
+    offset : px from the data area (Annotations.legend_offset). None = Vega's.
     """
     if not show_legend or not (numeric or series):
         return None

@@ -204,7 +204,7 @@ def note_layers(
     clip: bool = False,
     rooms: Sequence[float] | None = None,
     series_field: str | None = None,
-    series_shift: Callable[[Any], str] | None = None,
+    series_shift: Callable[[Any], str | None] | None = None,
 ) -> list[alt.Chart]:
     """
     Layers of the notes (line to the text, ring and text), to put on top of the data. The arguments
@@ -215,7 +215,8 @@ def note_layers(
     series_field : column where the series of the note goes, to filter it with the legend. None =
         without it.
     series_shift : Vega expression with the px from the center of the category to the mark of a
-        series (grouped bars), along the axis of categories. None = all at the center.
+        series (grouped bars), along the axis of categories; for a note without a series it gets
+        None. None = at the center.
     """
     layers = []
     notes = as_list(notes, Note)
@@ -235,7 +236,7 @@ def note_layers(
         axis, sign = {"top": ("y", -1), "bottom": ("y", 1),
                       "left": ("x", -1), "right": ("x", 1)}[position]
         shifted = "x" if x_kind == "N" else "y"  # axis along which series_shift moves the note
-        shift = series_shift(note.series) if series_shift and note.series is not None else None
+        shift = series_shift(note.series) if series_shift else None
 
         def offset(key: str, px: float = 0) -> dict:
             """Offset of a position of the mark ("x", "x2"...), with the shift of the series."""

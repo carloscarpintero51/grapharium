@@ -220,12 +220,12 @@ def grouped_bar_chart(
         "grouped_bar_chart", df, x, order,
         lambda field: b.category_encoding(field, order, x_title, orientation, category_gap, True),
         value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
-        values=data[y], value_format=value_format, extent=(float(low), float(high)),
+        values=data[y], value_format=value_format,
         date_format=date_format,
         gap=category_gap,
         groups=data[b.SERIES] if series else None,
         colors=b.series_colors(series_order) if series else None,
-        series_shift=lambda s: b.offset_center(s, orientation),
+        series_shift=lambda s: None if s is None else b.offset_center(s, orientation),
     )
     category = b.category_encoding(x, order, x_title, orientation, category_gap, marks.fix_order)
     encoding = b.bar_encoding(orientation, category=category, value=value_enc(y), **offset)

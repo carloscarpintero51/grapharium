@@ -170,6 +170,27 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "A range of values (the default) or of categories (`axis=\"x\"`) behind the boxes, and a note "
+    "on the most economical car of Europe and of Japan: both are outliers."
+)
+with show_code():
+    st.altair_chart(
+        gph.boxplot_chart(
+            cars, x="Origin", y="Miles_per_Gallon", y_title="Miles per gallon",
+            value_format=",.1f",
+            ref_bands=[
+                gph.RefBand(30, 40, label="Target"),
+                gph.RefBand("Europe", "Japan", axis="x", label="Imports"),
+            ],
+            notes=[
+                gph.Note("VW Rabbit diesel", x="Europe", y=44.3),
+                gph.Note("Mazda GLC", x="Japan", y=46.6),
+            ],
+        )
+    )
+
 st.subheader("Selection")
 st.caption("Click a box to select its category; the others fade.")
 with show_code():

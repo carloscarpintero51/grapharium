@@ -2,17 +2,17 @@
 Histogram: the frequency of a numeric variable, split into intervals (bins) of equal
 width drawn as adjacent bars. It supports several series (stacked or overlaid), a
 density curve (KDE or fitted normal) over the bars or instead of them, a gradient
-palette by the position of the bin, and reference lines.
+palette by the position of the bin, reference lines, bands and notes.
 
 Everything is computed in pandas/numpy: the bins, the counts, the curve and the
 statistics of the lines. Altair receives the finished bars (start, end, height) and the
 x axis treats them as already computed bins (bin="binned"), which is what leaves a thin
 gap between bars and puts the axis ticks on their limits.
 
-Layers, from bottom to top: bars (they carry the tooltip, the hover, the click, the
+Layers, from bottom to top: bands, bars (they carry the tooltip, the hover, the click, the
 legend and the zoom/pan), curves, bar labels, reference lines (on top: a histogram covers
-everything below its bars) and their texts. Without bars (display="curve"), the curve
-carries the interaction with some invisible points.
+everything below its bars), the texts of the lines and the bands, and the notes. Without bars
+(display="curve"), the curve carries the interaction with some invisible points.
 """
 
 from collections.abc import Sequence
@@ -24,9 +24,13 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
+    as_list,
+    band_label_room,
     build_tooltip,
     click_selection,
     escape_field,
@@ -34,6 +38,9 @@ from grapharium.core import (
     format_value,
     grid_kwargs,
     hover_selection,
+    note_layers,
+    note_size,
+    ref_band_layers,
     ref_line_layers,
     scale_selection,
     top_n_mask,
@@ -79,6 +86,7 @@ _NORMAL_TAIL = 3.5  # the normal reaches the mean ± 3.5 deviations
 _OVERLAY_OPACITY = 0.5  # default opacity of the overlaid bars
 _LABEL_SIZE = 11
 _LABEL_ROOM = 1.08  # with labels, the axis goes 8% above the tallest bar
+_NOTE_NEAR = 0.03  # a note this close to the top of a bar (share of the axis) is on its label
 _FOCUS_SIZE = 60  # point of the curve under the cursor (display="curve")
 _LABEL_SEPARATION = 6  # minimum gap between x axis labels (px)
 
@@ -144,6 +152,8 @@ def histogram_chart(
     show_labels: bool = False,
     max_labels: int | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
     threshold: float | None = None,
     over_threshold: OverThreshold = "good",
     threshold_labels: tuple[str, str] | None = None,
@@ -293,6 +303,13 @@ def histogram_chart(
         (RefLine.series, which takes its color). Horizontal (axis="y"): at a bar height
         (fixed, or a statistic of the heights). They go on top of the bars so these don't
         cover them. See core.RefLine.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields):
+        vertical over a range of `x` (axis="x": the normal range of the variable) or horizontal
+        over a range of heights (axis="y", the default). With RefBand.series, in the color of that
+        series. Their limits count for the domain of the axis. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), to explain
+        a peak or a tail: `x` is a value of the variable and `y` a height, in the units of `stat`
+        (0.25 with "percent" is 25%). With Note.series, in the color of that series. See core.Note.
     threshold : value of x that splits the bars into two colors, e.g. a sales target over a
         simulation: those that reach the threshold (their bin ends above it) in green or red
         according to `over_threshold`, and the others in gray. The bar that contains the
@@ -355,7 +372,18 @@ def histogram_chart(
                       labelSeparation=_LABEL_SEPARATION,
                       **({"format": x_axis_format} if x_axis_format else {}))
     y_axis = value_axis(axis_format, show_value_axis, show_grid)
-    y_scale = _y_scale(bars, curves, show_bars, labels is not None)
+    ref_lines, ref_bands = as_list(ref_lines, RefLine), as_list(ref_bands, RefBand)
+    notes = as_list(notes, Note)
+    heights = [
+        *(line.value for line in ref_lines if line.axis != "x"),
+        *(limit for band in ref_bands if band.axis != "x" for limit in (band.start, band.end)),
+        *(note.y for note in notes),
+    ]
+    y_scale = _y_scale(bars, curves, show_bars, labels is not None, heights)
+    room, note_rooms = _note_room(notes, labels, _tallest(bars, curves, show_bars, heights),
+                                  band_label_room(ref_bands))
+    if room is not None:
+        y_scale.rangeMax = room.rangeMax
 
     def x_channel(field: str) -> alt.X:
         return alt.X(field=escape_field(field), type="quantitative", title=x_title,
@@ -447,10 +475,16 @@ def histogram_chart(
             .encode(x=x_channel(_MID), y=y_channel(_Y1), text=alt.Text(f"{_TEXT}:N"))
         )
 
-    rules, texts = _ref_layers(ref_lines, values, x, bars, series, series_order,
-                               palette, reverse_palette, x_channel, y_channel,
-                               value_format, line_fmt, clip)
-    layers += rules + texts
+    # Vega reads the color of each series from the scale: the theme's (in Streamlit, the one
+    # in config.toml), the one in `palette` or that of a Vega scheme
+    colors = {s: theme.scale_color(s) for s in series_order} if series else None
+    axes = {"x_channel": x_channel, "y_channel": y_channel, "x_kind": "Q",
+            "series_colors": colors, "clip": clip}
+    bands, band_texts = ref_band_layers(ref_bands, **axes)
+    rules, texts = _ref_layers(ref_lines, values[x], values[_SERIES] if series else None, bars,
+                               axes, value_format, line_fmt, band_label_room(ref_bands))
+    layers = [*bands, *layers, *rules, *band_texts, *texts,
+              *note_layers(notes, **axes, rooms=note_rooms)]
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 
 
@@ -798,18 +832,53 @@ def _label_frame(
     return data.reset_index(drop=True)
 
 
+def _tallest(
+    bars: pd.DataFrame, curves: pd.DataFrame, show_bars: bool, heights: Sequence = (),
+) -> float:
+    """Highest point of the chart (0 = nothing): bars, curves and the numbers in `heights`."""
+    numbers = pd.to_numeric(pd.Series(heights, dtype=object), errors="coerce").dropna()
+    return max(float(bars[_Y1].max()) if show_bars and len(bars) else 0.0,
+               float(curves[_Y].max()) if len(curves) else 0.0, *numbers.astype(float))
+
+
 def _y_scale(
     bars: pd.DataFrame, curves: pd.DataFrame, show_bars: bool, labels: bool,
+    heights: Sequence = (),
 ) -> alt.Scale:
     """
     Scale of the y axis, always from 0. With labels, it goes a little above the tallest bar
-    (or curve) so the text isn't cut off; Vega rounds it.
+    (or curve) so the text isn't cut off; Vega rounds it. `heights`: those of the lines, the
+    bands and the notes, which that fixed domain has to include.
     """
     if not labels:
         return alt.Scale(zero=True)
-    top = max(float(bars[_Y1].max()) if show_bars and len(bars) else 0.0,
-              float(curves[_Y].max()) if len(curves) else 0.0)
+    top = _tallest(bars, curves, show_bars, heights)
     return alt.Scale(domain=[0, top * _LABEL_ROOM], nice=True) if top > 0 else alt.Scale()
+
+
+def _note_room(
+    notes: list[Note], labels: pd.DataFrame | None, top: float, band_room: float,
+) -> tuple[alt.Scale | None, list[float]]:
+    """
+    Room for the texts at the top of the chart: the scale that leaves it (its range ends below the
+    edge, see b.label_scale; None = not needed) and the px that each note leaves for the label of
+    its bar (rooms of note_layers).
+
+    top : the highest point of the chart. band_room : px of the labels of the bands.
+    """
+    shown = labels[labels[_LABEL_ON]] if labels is not None else None
+    rooms, needs = [], []
+    for note in notes:
+        x, y = (pd.to_numeric(v, errors="coerce") for v in (note.x, note.y))
+        above = (note.position or "top") == "top"
+        on_label = above and shown is not None and (
+            shown[START].le(x) & shown[END].ge(x)
+            & (shown[_Y1] - y).abs().le(_NOTE_NEAR * top)).any()
+        rooms.append(b.LABEL_LINE_PX if on_label else 0)
+        if above and 0 < y <= top:
+            needs.append((band_room + rooms[-1] + note_size(note, "y"), (top - y) / top))
+    return b.label_scale("vertical", high_px=band_room,
+                         notes=b.BarNotes([], [], needs, [], (0.0, top))), rooms
 
 
 def _series_scale(palette: Palette | None, reverse: bool, series_order: list) -> dict:
@@ -943,41 +1012,30 @@ def _curve_layers(
 
 
 def _ref_layers(
-    ref_lines: Sequence[RefLine | dict] | None,
-    values: pd.DataFrame,
-    x: str,
+    ref_lines: list[RefLine],
+    values: pd.Series,
+    groups: pd.Series | None,
     bars: pd.DataFrame,
-    series: str | None,
-    series_order: list,
-    palette: Palette | None,
-    reverse: bool,
-    x_channel,
-    y_channel,
+    axes: dict,
     value_format: str,
     x_format: str,
-    clip: bool,
+    text_top: float,
 ) -> tuple[list[alt.Chart], list[alt.Chart]]:
     """
     Reference lines: the vertical ones compute their statistics on the values of `x` (of
     all the rows or of one series) and the horizontal ones on the heights of the bars.
     That's why they go in two calls to ref_line_layers, each with its own data.
+
+    groups : series of each value (None = no series). axes : arguments shared with the bands.
+    text_top : see ref_line_layers.
     """
-    lines = [RefLine(**line) if isinstance(line, dict) else line for line in ref_lines or []]
-    # Vega reads the color of each series from the scale: the theme's (in Streamlit, the one
-    # in config.toml), the one in `palette` or that of a Vega scheme
-    colors = {s: theme.scale_color(s) for s in series_order} if series else None
-    groups_x = values[_SERIES] if series else None
+    shared = {**axes, "value_format": value_format, "x_format": x_format}
     vertical = ref_line_layers(
-        [line for line in lines if line.axis == "x"], x_channel=x_channel,
-        y_channel=y_channel, x_kind="Q", values=values[x], x_values=values[x],
-        groups=groups_x, series_colors=colors, value_format=value_format,
-        x_format=x_format, clip=clip,
+        [line for line in ref_lines if line.axis == "x"], values=values, x_values=values,
+        groups=groups, text_top=text_top, **shared,
     )
-    heights = bars[_Y1] - bars[_Y0]
     horizontal = ref_line_layers(
-        [line for line in lines if line.axis != "x"], x_channel=x_channel,
-        y_channel=y_channel, x_kind="Q", values=heights,
-        groups=bars[_SERIES] if series else None, series_colors=colors,
-        value_format=value_format, x_format=x_format, clip=clip,
+        [line for line in ref_lines if line.axis != "x"], values=bars[_Y1] - bars[_Y0],
+        groups=None if groups is None else bars[_SERIES], **shared,
     )
     return vertical[0] + horizontal[0], vertical[1] + horizontal[1]

@@ -89,6 +89,26 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+good = movies["IMDB Rating"].between(6, 8).mean()
+most_common = movies["IMDB Rating"].between(6.5, 7, inclusive="left").sum()
+worst = (movies["IMDB Rating"] < 3).sum()
+st.caption(
+    f"A band over a range of the variable (`axis=\"x\"`), with {good:.0%} of the movies, and two "
+    "notes: `x` is a rating and `y` a height, here the number of movies in the bar."
+)
+with show_code():
+    st.altair_chart(
+        gph.histogram_chart(
+            movies, x="IMDB Rating", bin_width=0.5, x_title="IMDB rating",
+            ref_bands=[gph.RefBand(6, 8, axis="x", label="From 6 to 8")],
+            notes=[
+                gph.Note("Most common", x=6.75, y=most_common),
+                gph.Note(f"{worst} movies below 3", x=2.75, y=26, distance=40),
+            ],
+        )
+    )
+
 st.subheader("Bars and a density curve")
 st.caption(
     "Acceleration of the cars as a probability density, with the normal distribution "
