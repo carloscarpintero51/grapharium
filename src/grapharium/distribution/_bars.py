@@ -212,7 +212,7 @@ def label_px(
 
 def label_scale(
     orientation: Orientation, high_px: float = 0, low_px: float = 0,
-    notes: "BarNotes | None" = None,
+    notes: "BarNotes | None" = None, top: float = 0,
 ) -> alt.Scale | None:
     """
     Value axis scale that leaves `high_px` px free after the positive end and `low_px`
@@ -227,8 +227,12 @@ def label_scale(
     the area. None = no room needed.
 
     notes : they also need room, if their text goes beyond the longest bar.
+    top : in vertical charts, px at the top of the data area that the scale doesn't use (the box of
+        histogram_boxplot).
     """
     size = "height" if orientation == "vertical" else "width"
+    if top:
+        size = f"({size} - {top:g})"
 
     def room(px: float, beyond: list[tuple[float, float]]) -> str | None:
         wanted = [f"{px:g}"] if px else []
@@ -246,7 +250,7 @@ def label_scale(
         return None
     if orientation == "vertical":
         # Range of y: from bottom (height) to top (0)
-        kwargs = {"rangeMax": alt.ExprRef(high)} if high else {}
+        kwargs = {"rangeMax": alt.ExprRef(f"{top:g} + {high}" if top else high)} if high else {}
         if low:
             kwargs["rangeMin"] = alt.ExprRef(f"height - {low}")
     else:

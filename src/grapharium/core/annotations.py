@@ -116,6 +116,7 @@ def ref_band_layers(
     clip: bool = False,
     text_outside: bool = False,
     category_pad: float = 0,
+    top: float = 0,
 ) -> tuple[list[alt.Chart], list[alt.Chart]]:
     """
     Layers of the bands: (rectangles, texts). The rectangles go below everything and the texts on
@@ -133,6 +134,9 @@ def ref_band_layers(
         horizontal ones), for charts whose marks would cover them.
     category_pad : on an axis of categories with a gap between them (bars), half of that gap as a
         fraction of the width of a category: the band covers it too.
+    top : px from the top edge of the chart to the area of the y scale, when something else takes
+        the top part (the box of histogram_boxplot). The horizontal bands without an end stop there
+        and the texts of the vertical ones start there; the vertical bands cross everything.
     """
     rects, texts = [], []
     for band in bands or []:
@@ -145,7 +149,8 @@ def ref_band_layers(
         key = band.axis
         categories = kind == "N"
         # Edges of the chart before the start and after the end: numbers go up, categories down
-        first, last = (0, "width") if key == "x" else (0, "height") if categories else ("height", 0)
+        first, last = ((0, "width") if key == "x" else (0, "height") if categories
+                       else ("height", top))
 
         def at(column: str, side: int = 0) -> alt.X | alt.Y:
             """Position of a limit: a category takes its whole step (side 0 = its start, 1 = its
@@ -169,7 +174,7 @@ def ref_band_layers(
             base.mark_rect(color=color, opacity=band.opacity, clip=clip, **offsets).encode(**span)
         )
         if band.label:
-            column, place = _band_text(key, start, end, categories, text_outside)
+            column, place = _band_text(key, start, end, categories, text_outside, top)
             where = {} if column is None else {key: at(column, int(column == _END))}
             # Clipped in horizontal bands: if the axis barely reaches the band, its text would be
             # written over the labels of the axis
@@ -374,7 +379,7 @@ def _position(value: Any, kind: AxisKind, name: str) -> Any:
 
 
 def _band_text(
-    axis: str, start: Any, end: Any, categories: bool, outside: bool,
+    axis: str, start: Any, end: Any, categories: bool, outside: bool, top: float = 0,
 ) -> tuple[str | None, dict]:
     """
     (column with its position, mark properties) of the text of a band, at the top of it: on the left
@@ -383,18 +388,19 @@ def _band_text(
     go on the right and, in vertical lines, one row below (band_label_room).
 
     With `outside`, past the right edge in horizontal bands and above the chart in vertical ones.
+    `top`: see ref_band_layers.
     """
     if axis == "y":
         place = {"x": "width" if outside else 0, "align": "left", "baseline": "top", "dy": 3,
                  "dx": 4}
         limit, column = (start, _START) if categories else (end, _END)
-        return (None, {**place, "y": 0}) if limit is None else (column, place)
+        return (None, {**place, "y": top}) if limit is None else (column, place)
     if outside:
         place = {"y": 0, "align": "left", "baseline": "bottom", "dy": -2}
         return (None, {**place, "x": 0}) if start is None else (_START, place)
     after = start is not None
     return (_START if after else _END), {
-        "y": 0, "baseline": "top", "dy": 2,
+        "y": top, "baseline": "top", "dy": 2,
         "align": "left" if after else "right", "dx": 4 if after else -4,
     }
 

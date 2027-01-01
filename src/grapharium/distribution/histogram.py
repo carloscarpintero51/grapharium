@@ -374,11 +374,7 @@ def histogram_chart(
     y_axis = value_axis(axis_format, show_value_axis, show_grid)
     ref_lines, ref_bands = as_list(ref_lines, RefLine), as_list(ref_bands, RefBand)
     notes = as_list(notes, Note)
-    heights = [
-        *(line.value for line in ref_lines if line.axis != "x"),
-        *(limit for band in ref_bands if band.axis != "x" for limit in (band.start, band.end)),
-        *(note.y for note in notes),
-    ]
+    heights = _heights(ref_lines, ref_bands, notes)
     y_scale = _y_scale(bars, curves, show_bars, labels is not None, heights)
     room, note_rooms = _note_room(notes, labels, _tallest(bars, curves, show_bars, heights),
                                   band_label_room(ref_bands))
@@ -832,6 +828,15 @@ def _label_frame(
     return data.reset_index(drop=True)
 
 
+def _heights(ref_lines: list[RefLine], ref_bands: list[RefBand], notes: list[Note]) -> list:
+    """Heights written in the annotations (a line can also have the name of a statistic)."""
+    return [
+        *(line.value for line in ref_lines if line.axis != "x"),
+        *(limit for band in ref_bands if band.axis != "x" for limit in (band.start, band.end)),
+        *(note.y for note in notes),
+    ]
+
+
 def _tallest(
     bars: pd.DataFrame, curves: pd.DataFrame, show_bars: bool, heights: Sequence = (),
 ) -> float:
@@ -857,14 +862,16 @@ def _y_scale(
 
 
 def _note_room(
-    notes: list[Note], labels: pd.DataFrame | None, top: float, band_room: float,
+    notes: list[Note], labels: pd.DataFrame | None, tallest: float, band_room: float,
+    top: float = 0,
 ) -> tuple[alt.Scale | None, list[float]]:
     """
     Room for the texts at the top of the chart: the scale that leaves it (its range ends below the
     edge, see b.label_scale; None = not needed) and the px that each note leaves for the label of
     its bar (rooms of note_layers).
 
-    top : the highest point of the chart. band_room : px of the labels of the bands.
+    tallest : the highest point of the chart (_tallest). band_room : px of the labels of the bands.
+    top : px above the zone of the bars (see b.label_scale).
     """
     shown = labels[labels[_LABEL_ON]] if labels is not None else None
     rooms, needs = [], []
@@ -873,12 +880,13 @@ def _note_room(
         above = (note.position or "top") == "top"
         on_label = above and shown is not None and (
             shown[START].le(x) & shown[END].ge(x)
-            & (shown[_Y1] - y).abs().le(_NOTE_NEAR * top)).any()
+            & (shown[_Y1] - y).abs().le(_NOTE_NEAR * tallest)).any()
         rooms.append(b.LABEL_LINE_PX if on_label else 0)
-        if above and 0 < y <= top:
-            needs.append((band_room + rooms[-1] + note_size(note, "y"), (top - y) / top))
-    return b.label_scale("vertical", high_px=band_room,
-                         notes=b.BarNotes([], [], needs, [], (0.0, top))), rooms
+        if above and 0 < y <= tallest:
+            share = (tallest - y) / tallest
+            needs.append((band_room + rooms[-1] + note_size(note, "y"), share))
+    return b.label_scale("vertical", high_px=band_room, top=top,
+                         notes=b.BarNotes([], [], needs, [], (0.0, tallest))), rooms
 
 
 def _series_scale(palette: Palette | None, reverse: bool, series_order: list) -> dict:
