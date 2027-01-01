@@ -17,16 +17,21 @@ import pandas as pd
 from grapharium.core import (
     ChartWidth,
     LineDash,
+    Note,
     Palette,
     PointShape,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
+    band_label_room,
     click_selection,
     finalize,
     format_value,
     hover_selection,
     legend_selection,
+    note_layers,
+    ref_band_layers,
     ref_line_layers,
     scale_selection,
     static_domains,
@@ -89,6 +94,8 @@ def line_chart(
     point_size: int = 30,
     area: AreaStyle | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
     end_labels: EndLabels | None = None,
     show_legend: bool = True,
     legend_position: LegendPosition = "top",
@@ -188,6 +195,11 @@ def line_chart(
     ref_lines : reference lines (list of core.RefLine or dicts with its fields): vertical at a
         value of x (an event) or horizontal at a value of y or a statistic ("mean", "median",
         "min", "max"), with their own dash, color, thickness and text. See core.RefLine.
+    ref_bands : shaded ranges below the data (list of core.RefBand or dicts with its fields):
+        vertical over a range of x (a recession) or horizontal over a range of y (a target range).
+        Their limits count for the domain of the axis. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), to explain
+        a peak or a change. See core.Note.
     end_labels : text at the end (on the right) of each line, at its last point with data: "value"
         (the last value), "series" (the name of the series: it can replace the legend) or "both".
         None = no text. If the last values are very close, the texts overlap.
@@ -200,8 +212,8 @@ def line_chart(
         and the y axis adjusts to its values, like a zoom: useful when one series is much smaller
         than the others and looks flat. A second click on the same series, a click on an empty
         space or a double click show them all again; shift+click adds several. The legend keeps all
-        the series. Reference lines are not filtered (a horizontal one keeps its value within the
-        axis). Only with `series` and a legend; it replaces legend_highlight.
+        the series. Reference lines, bands and notes are not filtered (the axis keeps their
+        values). Only with `series` and a legend; it replaces legend_highlight.
     """
     check_legend_position("line_chart", legend_position)
     if area not in (None, "gradient", "solid"):
@@ -226,7 +238,8 @@ def line_chart(
     continuous = x_kind in ("T", "Q")
     clip = continuous and (zoom or pan)  # with zoom/pan the marks leave the data area
     x_channel = ln.x_encoder(x_kind, order, title=x_title, show_grid=show_x_grid,
-                             axis_format=x_axis_format, clip=clip)
+                             axis_format=x_axis_format, clip=clip,
+                             fix_order=bool(legend_zoom and series and show_legend))
 
     def y_channel(field: str) -> alt.Y:
         axis = value_axis(axis_format, show_value_axis, show_grid)
@@ -292,6 +305,11 @@ def line_chart(
     x_enc, y_enc = x_channel(ln.X), y_channel(y)
     layers = []
 
+    # 0. Bands: below everything; their texts, at the end
+    bands, band_texts = ref_band_layers(ref_bands, x_channel=x_channel, y_channel=y_channel,
+                                        x_kind=x_kind, clip=clip)
+    layers += bands
+
     # 1. Fill below each line (one layer per series: a gradient can't depend on the color
     #    encoding, so each layer reads the color of its series from the scale)
     if area:
@@ -309,6 +327,7 @@ def line_chart(
         values=data[y], groups=data[ln.SERIES],
         series_colors={s: theme.scale_color(s) for s in series_order},
         value_format=value_format, date_format=date_format, clip=clip,
+        text_top=band_label_room(ref_bands),
     )
     layers += ref_rules
 
@@ -332,8 +351,8 @@ def line_chart(
         )
     ]
 
-    # 6. Texts: at the end of each line (in the color of its series) and of the reference
-    #    lines. Above the data so they aren't covered.
+    # 6. Texts: at the end of each line (in the color of its series), of the bands and of the
+    #    reference lines, and the notes. Above the data so they aren't covered.
     if end_labels:
         last = ends.copy()
         last[_END_TEXT] = end_texts
@@ -348,7 +367,8 @@ def line_chart(
             .encode(x=x_enc, y=y_channel(_END_Y), color=color, opacity=opacity(),
                     text=alt.Text(f"{_END_TEXT}:N"))
         )
-    layers += ref_texts
+    layers += band_texts + ref_texts
+    layers += note_layers(notes, x_channel=x_channel, y_channel=y_channel, x_kind=x_kind, clip=clip)
 
     # 7. Invisible layer (one point per x, on top of everything): hover, click and tooltip.
     #    Without y, all the points sit at half height and the voronoi of nearest becomes

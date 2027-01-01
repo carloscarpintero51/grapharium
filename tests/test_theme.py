@@ -261,6 +261,9 @@ _THEMED = {
     "line_gradient": lambda: gph.line_chart(
         _TWO_SERIES, x="t", y="v", series="s", area="gradient",
         ref_lines=[gph.RefLine("max", series="b")]),
+    "line_bands_and_notes": lambda: gph.line_chart(
+        _TWO_SERIES, x="t", y="v", series="s", ref_bands=[gph.RefBand(1, 2, label="Band")],
+        notes=[gph.Note("Note", _TWO_SERIES["t"].iloc[0], 1, distance=30)]),
     "line_solid": lambda: gph.line_chart(_TWO_SERIES, x="t", y="v", series="s",
                                          area="solid"),
     # Intervals in the color of the forecast, read from the scale
