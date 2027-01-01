@@ -6,8 +6,8 @@ The statistics are computed in pandas (no transform_aggregate and no Vega-Lite
 mark_boxplot, which aggregates on its own): this way the tooltip, the labels and the
 outliers come from the same figures.
 
-Layers, from bottom to top: whiskers (rule and cap), box, median, mean, observations,
-outliers and Q1 / median / Q3 labels.
+Layers, from bottom to top: reference lines, whiskers (rule and cap), box, median, mean,
+observations, outliers, Q1 / median / Q3 labels and the texts of the reference lines.
 
 Placement: the boxes are spread within the band of each category with a continuous
 offset (xOffset / yOffset with domain [-1, 1], where -1 is the start of the band and 1
@@ -23,6 +23,7 @@ the fill is a rule as thick as the box, and the border is two rules (the sides) 
 ticks (top and bottom): rules and ticks are placed the same way in every version.
 """
 
+from collections.abc import Sequence
 from typing import Literal
 
 import altair as alt
@@ -32,6 +33,7 @@ import pandas as pd
 from grapharium.core import (
     ChartWidth,
     Orientation,
+    RefLine,
     ValueFormat,
     add_params,
     build_tooltip,
@@ -129,6 +131,7 @@ def boxplot_chart(
     reverse_palette: bool = False,
     color_midpoint: float = 0,
     color_title: str | None = None,
+    ref_lines: Sequence[RefLine | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Box and whiskers: the five-number summary (minimum, Q1, median, Q3, maximum) of a
@@ -254,6 +257,13 @@ def boxplot_chart(
         with color_scheme="diverging".
     color_title : legend title. None = no title with categorical colors and "Median" with
         continuous ones; "" = no title.
+    ref_lines : reference lines on the value axis (list of core.RefLine or dicts with its
+        fields): a fixed value (a limit) or a statistic ("mean", "median", "min", "max") of all
+        the observations or of one series (RefLine.series, which takes its color with
+        categorical colors). They always go on the value axis (vertical in horizontal charts),
+        whatever RefLine.axis is, below the boxes and with their text outside the data area
+        (inside with zoom/pan, which clips it). legend_zoom doesn't filter them (they keep
+        their value within the axis). See core.RefLine.
 
     Out of scope: sorting the boxes by their median (they come in the order of `df`), the
     notches of the confidence interval and the logarithmic scale.
@@ -288,7 +298,20 @@ def boxplot_chart(
     )
 
     numeric_color = color_scheme != "categorical"
-    legend = _legend(show_legend, legend_position, numeric_color, series, value_format)
+    clip = zoom or pan  # with zoom/pan the marks must not leave the data area
+    axis = value_axis(axis_format, show_value_axis, show_grid)
+    value_key = "y" if orientation == "vertical" else "x"
+    ref_rules, ref_texts = b.ref_layers(
+        "boxplot_chart", ref_lines,
+        lambda field: _value(field, None, y_title, axis, orientation)[value_key],
+        orientation, values[y], value_format, groups=values[_SERIES] if series else None,
+        # With a continuous scale the series have no color: their lines are gray
+        series_colors=None if numeric_color else b.series_colors(series_order), clip=clip,
+    )
+    legend_offset = (None if clip
+                     else b.ref_legend_offset(ref_texts, orientation, legend_position))
+    legend = _legend(show_legend, legend_position, numeric_color, series, value_format,
+                     legend_offset)
     legend_zoom = bool(legend_zoom and series and legend is not None and not numeric_color)
     color = _color(color_scheme, series_order, palette, reverse_palette, color_midpoint,
                    color_title, legend, fixed_domain=legend_zoom)
@@ -321,12 +344,10 @@ def boxplot_chart(
         chart = alt.Chart(data)
         return chart.transform_filter(legend_param) if legend_zoom else chart
     scales = scale_selection(zoom, pan,
-                             encodings=["y" if orientation == "vertical" else "x"])
-    clip = zoom or pan  # with zoom/pan the marks must not leave the data area
+                             encodings=[value_key])
 
     category = _category(x, order, x_title, orientation)
     offset = _offset_channel(orientation)
-    axis = value_axis(axis_format, show_value_axis, show_grid)
     band = f"bandwidth('{'x' if orientation == 'vertical' else 'y'}')"
     box_size = alt.expr(f"{band} * {box_frac:.6f}")
     cap_size = alt.expr(f"{band} * {box_frac * _CAP:.6f}")
@@ -339,6 +360,7 @@ def boxplot_chart(
 
     whiskers = _whisker_frame(stats, x)
     layers = [
+        *ref_rules,  # below everything: the boxes are translucent and don't hide them
         # 1. Whiskers: the rule from the box outwards and its cap. The rule is the first layer
         #    with color: it carries the legend selection.
         add_params(
@@ -408,6 +430,7 @@ def boxplot_chart(
                        **_label_place(orientation, band, box_frac))
             .encode(text=f"{_TEXT}:N", opacity=dim, **place(_VALUE))
         )
+    layers += ref_texts
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 
@@ -677,21 +700,24 @@ def _value(
 
 def _legend(
     show_legend: bool, position: LegendPosition, numeric: bool, series: str | None,
-    value_format: str,
+    value_format: str, offset: float | None = None,
 ) -> alt.Legend | None:
     """
     Legend outside the data area, on the side given by `position` (at the sides, aligned with
     the top edge), so it never covers a box. None = no legend, also when there is
     nothing to show (categorical colors without `series`).
+
+    offset : px from the data area (b.ref_legend_offset). None = Vega's.
     """
     if not show_legend or not (numeric or series):
         return None
+    extra = {} if offset is None else {"offset": offset}
     if numeric:
         # It is drawn with symbols and not with a gradient: the legend joins several channels
         # (the stroke of the fill and of the border, the fill of the ticks) and Vega-Lite only
         # draws gradients for single-channel ones
-        return alt.Legend(orient=position, format=value_format)
-    return alt.Legend(orient=position, symbolType="circle")
+        return alt.Legend(orient=position, format=value_format, **extra)
+    return alt.Legend(orient=position, symbolType="circle", **extra)
 
 
 def _color(

@@ -12,7 +12,7 @@ first. New charts use the [chart request template](chart-request.md).
 |---|---|---|---|---|
 | 1 | High | [Changelog and deprecation policy](#1-changelog-and-deprecation-policy) | Project | ⬜ |
 | 2 | High | [Tests on more Python versions](#2-tests-on-more-python-versions) | Project | ⬜ |
-| 3 | High | [Reference lines in bars and boxplots](#3-reference-lines-in-bars-and-boxplots) | All charts | ⬜ |
+| 3 | High | [Reference lines in bars and boxplots](#3-reference-lines-in-bars-and-boxplots) | All charts | ✅ |
 | 4 | High | [Bands and notes](#4-bands-and-notes) | All charts | ⬜ |
 | 5 | High | [Language and regional formats](#5-language-and-regional-formats) | All charts | ⬜ |
 | 6 | Medium | [Stacked area chart](#6-stacked-area-chart) | New chart | ⬜ |
@@ -48,10 +48,8 @@ The package declares Python 3.10 or later, but the tests only run on 3.12.
 
 ### 3. Reference lines in bars and boxplots
 
-`RefLine` works in seven charts, but not in the ones where a target or an average is most common.
-
-- Add `ref_lines` to the bar, grouped bar, stacked bar and boxplot charts.
-- Support both orientations, vertical and horizontal.
+The bar, grouped bar, stacked bar, percent stacked bar and boxplot charts, where a target or an
+average is most common, take `ref_lines` too, in both orientations.
 
 ### 4. Bands and notes
 

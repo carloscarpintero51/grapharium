@@ -119,6 +119,23 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines")
+st.caption(
+    "The mean of each year in its color (`RefLine(series=...)`): only in Morris was 1932 better "
+    "than 1931."
+)
+with show_code():
+    st.altair_chart(
+        gph.grouped_bar_chart(
+            by_site, x="site", y="yield", series="year", value_format=",.1f",
+            orientation="horizontal", height=400,
+            ref_lines=[
+                gph.RefLine("mean", series="1931", label="1931 mean", show_value=True),
+                gph.RefLine("mean", series="1932", label="1932 mean", show_value=True),
+            ],
+        )
+    )
+
 st.subheader("Selection")
 st.caption(
     "Click a group to select its month; click the legend to highlight a weather type. "

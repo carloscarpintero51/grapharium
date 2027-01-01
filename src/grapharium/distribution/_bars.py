@@ -11,18 +11,25 @@ charts, the other way round. bar_encoding, end_corners and end_label do that tra
 in a single place.
 """
 
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+
 import altair as alt
 import pandas as pd
 
 from grapharium.core import (
     Orientation,
+    RefLine,
     add_params,
     approx_text_len,
     build_tooltip,
     click_selection,
     hover_selection,
+    ref_line_layers,
+    ref_text_room,
     value_axis,
 )
+from grapharium.core import theme
 from grapharium.core.legend import LegendPosition
 
 # Opacities of the visual feedback
@@ -45,6 +52,7 @@ CORNER = "_gph_corner"  # "top" | "bottom" | "none": which corners to round
 # Slightly generous: the theme's web font is wider than the fallback one.
 LABEL_CHAR_PX = 7  # average width of a character
 LABEL_MARGIN_PX = 10  # dx of end_label plus a small margin
+LEGEND_GAP = 12  # px between the legend and the reference line texts of its side
 LABEL_LINE_PX = 16  # height of the label above the bar, with its dy
 LABEL_MAX_FRACTION = 0.5  # cap on the data area that labels can reserve (per side)
 
@@ -352,6 +360,7 @@ def end_label(orientation: Orientation, positive: bool) -> dict:
 def color_encoding(
     series_order: list, legend: bool = True, fixed_domain: bool = False,
     palette: dict | None = None, legend_position: LegendPosition = "top",
+    legend_offset: float | None = None,
 ) -> alt.Color:
     """
     One color per series (the theme's categorical palette), with its legend. Series i
@@ -362,15 +371,72 @@ def color_encoding(
         other could be picked.
     palette : alt.Scale arguments of a custom palette (core.theme.palette_scale).
         None or {} = the theme's palette.
+    legend_offset : px from the data area to the legend (ref_legend_offset). None = Vega's.
     """
+    offset = {} if legend_offset is None else {"offset": legend_offset}
     scale = dict(palette or {})
     if fixed_domain:
         scale["domain"] = series_order
     return alt.Color(
         f"{SERIES}:N", sort=series_order, title=None,
-        legend=alt.Legend(orient=legend_position, symbolType="circle") if legend else None,
+        legend=(alt.Legend(orient=legend_position, symbolType="circle", **offset)
+                if legend else None),
         scale=alt.Scale(**scale) if scale else alt.Undefined,
     )
+
+
+def ref_layers(
+    chart: str,
+    ref_lines: Sequence[RefLine | dict] | None,
+    value_enc: Callable[[str], alt.X | alt.Y],
+    orientation: Orientation,
+    values: pd.Series,
+    value_format: str,
+    *,
+    groups: pd.Series | None = None,
+    series_colors: dict | None = None,
+    clip: bool = False,
+    text_outside: bool = True,
+) -> tuple[list[alt.Chart], list[alt.Chart]]:
+    """
+    Reference lines of a chart with a category axis: (rules, texts), always on the value axis
+    (vertical in horizontal charts), whatever RefLine.axis is.
+
+    chart : name of the function, for the errors.
+    value_enc : encoding of a field on the value axis, with the axis and scale of the bars.
+    values : values for the statistics. groups : series of each one; None = the chart doesn't
+        accept RefLine.series (ValueError).
+    series_colors : color of each series (theme.scale_color). None = gray.
+    """
+    channel = "x" if orientation == "horizontal" else "y"
+    lines = []
+    for line in ref_lines or []:
+        line = RefLine(**line) if isinstance(line, dict) else line
+        if groups is None and line.series is not None:
+            raise ValueError(f"{chart}: RefLine.series is not available here; got "
+                             f"{line.series!r}. Statistics use the value of the whole bar.")
+        lines.append(replace(line, axis=channel))
+    return ref_line_layers(
+        lines, x_channel=value_enc, y_channel=value_enc, x_kind="Q",
+        values=values, x_values=values, groups=groups, series_colors=series_colors,
+        value_format=value_format, x_format=value_format, clip=clip, text_outside=text_outside,
+    )
+
+
+def series_colors(series_order: list) -> dict:
+    """Color of each series, read from the color scale of the chart (for ref_layers)."""
+    return {s: theme.scale_color(s) for s in series_order}
+
+
+def ref_legend_offset(
+    texts: list[alt.Chart], orientation: Orientation, position: LegendPosition,
+) -> float | None:
+    """
+    Offset of the legend (px) so it doesn't cover the texts of the reference lines, which go
+    above the data area in horizontal charts and to its right in vertical ones. None = Vega's.
+    """
+    axis, side = ("x", "top") if orientation == "horizontal" else ("y", "right")
+    return ref_text_room(texts, axis) + LEGEND_GAP if texts and position == side else None
 
 
 def selections(

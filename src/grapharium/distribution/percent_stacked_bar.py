@@ -1,11 +1,20 @@
 """100% stacked bars: each bar shows how its total is split among the series."""
 
 import warnings
+from collections.abc import Sequence
+from numbers import Real
 
 import altair as alt
 import pandas as pd
 
-from grapharium.core import ChartWidth, Orientation, Palette, ValueFormat, finalize
+from grapharium.core import (
+    ChartWidth,
+    Orientation,
+    Palette,
+    RefLine,
+    ValueFormat,
+    finalize,
+)
 from grapharium.core import theme
 from grapharium.core.legend import LegendPosition, check_legend_position
 from grapharium.core.theme import palette_scale
@@ -46,6 +55,7 @@ def percent_stacked_bar_chart(
     orientation: Orientation = "vertical",
     palette: Palette | None = None,
     reverse_palette: bool = False,
+    ref_lines: Sequence[RefLine | dict] | None = None,
 ) -> alt.LayerChart:
     """
     100% stacked bars: they all have the same length and each segment is the share of its
@@ -124,6 +134,11 @@ def percent_stacked_bar_chart(
         missing ones, in gray).
     reverse_palette : reverses the order of the colors (of the custom palette or the
         theme's).
+    ref_lines : reference lines on the percentage axis (list of core.RefLine or dicts with
+        its fields), at a fixed value from 0 to 1 (0.5 = 50%). They always go on the percentage
+        axis (vertical in horizontal charts), whatever RefLine.axis is, over the bars and with
+        their text outside the data area. Statistics and RefLine.series are not available: all
+        the bars measure 100% and the segments don't start at 0. See core.RefLine.
     """
     check_legend_position("percent_stacked_bar_chart", legend_position)
     b.check_radius("percent_stacked_bar_chart", corner_radius)
@@ -147,20 +162,26 @@ def percent_stacked_bar_chart(
     hover, click, legend = b.selections(x, series, selection_name,
                                         legend_highlight and show_legend)
 
-    encoding = b.bar_encoding(
-        orientation, category=category,
-        value=b.value_encoding(b.Y0, y_title, axis_format, orientation,
-                               scale=alt.Scale(domain=[0, 1]),
-                               show_axis=show_value_axis, show_grid=show_grid),
-        value2=f"{b.Y1}:Q",
-    )
+    def value_enc(field: str) -> alt.X | alt.Y:
+        return b.value_encoding(field, y_title, axis_format, orientation,
+                                scale=alt.Scale(domain=[0, 1]),
+                                show_axis=show_value_axis, show_grid=show_grid)
+
+    _check_ref_lines(ref_lines)
+    ref_rules, ref_texts = b.ref_layers("percent_stacked_bar_chart", ref_lines, value_enc,
+                                        orientation, data[_SHARE], percent_format)
+    encoding = b.bar_encoding(orientation, category=category, value=value_enc(b.Y0),
+                              value2=f"{b.Y1}:Q")
     encoding["opacity"] = b.bar_opacity(hover, click, legend)
     # Always with a palette color (also with a single series, without a legend) to know which
     # color each label sits on
     encoding["color"] = b.color_encoding(series_order, legend=bool(series) and show_legend,
                                          palette=palette_kwargs,
-                                         legend_position=legend_position)
+                                         legend_position=legend_position,
+                                         legend_offset=b.ref_legend_offset(
+                                             ref_texts, orientation, legend_position))
     layers = b.segment_layers(data, encoding, legend, orientation, corner_radius, size)
+    layers += ref_rules  # over the bars (which would cover them) and below the labels
 
     if show_labels:
         # Light or dark text according to the color of its segment, read from the scale
@@ -182,6 +203,8 @@ def percent_stacked_bar_chart(
             )
         )
 
+    layers += ref_texts
+
     # Tooltip: percentage of each series and, separately, the absolute total
     tooltip = b.column_tooltip(x, x_title, series, series_order, "Share",
                                percent_format, False, tooltip_fields)
@@ -192,6 +215,15 @@ def percent_stacked_bar_chart(
                                 gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
+
+
+def _check_ref_lines(ref_lines: Sequence[RefLine | dict] | None) -> None:
+    """ValueError if a line isn't a share: the axis is fixed, so it would fall outside."""
+    for line in ref_lines or []:
+        value = line.get("value") if isinstance(line, dict) else line.value
+        if isinstance(value, bool) or not isinstance(value, Real) or not 0 <= value <= 1:
+            raise ValueError("percent_stacked_bar_chart: the value of a RefLine must be a "
+                             f"number from 0 to 1 (0.5 = 50%); got {value!r}.")
 
 
 def _add_shares(data: pd.DataFrame, x: str, y: str) -> pd.DataFrame:

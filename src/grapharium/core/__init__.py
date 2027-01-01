@@ -35,7 +35,7 @@ from grapharium.core.layout import (
     get_renderer,
     with_renderer,
 )
-from grapharium.core.reference import RefLine, ref_line_layers
+from grapharium.core.reference import RefLine, ref_line_layers, ref_text_room
 from grapharium.core.theme import (
     GridStyle,
     reset_palette,
@@ -50,7 +50,7 @@ __all__ = [
     "LineDash", "Orientation", "Palette", "PointShape", "RefLine", "Renderer", "ValueFormat", "add_params", "approx_text_len",
     "build_tooltip", "click_radius", "click_selection", "data_rows", "escape_field", "finalize",
     "format_value", "get_renderer",
-    "grid_kwargs", "hover_selection", "legend_selection", "ref_line_layers", "reset_palette",
+    "grid_kwargs", "hover_selection", "legend_selection", "ref_line_layers", "ref_text_room", "reset_palette",
     "save_image", "scale_selection",
     "set_grid_style", "set_hover", "set_palette", "set_theme", "static_domains", "to_image", "to_long", "top_n_mask", "value_axis", "with_renderer",
 ]
