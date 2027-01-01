@@ -1,6 +1,7 @@
 """Test notebooks: one per category (like the gallery) and each chart in its own."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -28,3 +29,14 @@ def test_one_notebook_per_gallery_section():
 def test_every_chart_in_its_category_notebook(entry):
     notebook = NOTEBOOKS / f"{entry.section.folder}.ipynb"
     assert f"gph.{entry.function}(" in _code(notebook)
+
+
+def test_every_custom_theme_in_its_notebook():
+    folder = NOTEBOOKS / "custom_themes"
+    notebook = folder / "custom_themes.ipynb"
+    files = {f"themes/{p.name}" for p in (folder / "themes").glob("*.json")}
+    assert files
+    assert set(re.findall(r'gallery\("(.+?)"\)', _code(notebook))) == files
+    cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
+    text = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "markdown")
+    assert set(re.findall(r"\]\((\S+\.json)\)", text)) == files

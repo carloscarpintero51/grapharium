@@ -91,6 +91,9 @@ A JSON file with the colors of a brand or a project, without touching the packag
 gph.set_theme("brand.json")      # a text ending in .json, or a Path
 ```
 
+Ten examples, inspired by the colors of known brands, are in
+[notebooks/custom_themes/](../notebooks/custom_themes/custom_themes.ipynb).
+
 - Its keys are the fields of the table below, all of them optional: what isn't there comes from
   `base`, the name of a theme of the package (`"light"` by default). Colors are `"#RRGGBB"`.
 - A relative path starts at the folder where Python runs (in Jupyter, that of the notebook).
