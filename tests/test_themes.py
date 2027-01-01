@@ -1,7 +1,8 @@
 """
 Themes: what every file of grapharium/themes/ must meet, set_theme and its use in a `with`.
 
-The rules (contrast, palettes, font) run on their own for each theme in the folder.
+The rules (contrast, palettes, font) run on their own for each theme in the folder, and for the
+JSON files of notebooks/custom_themes/.
 """
 
 import importlib.util
@@ -23,6 +24,8 @@ from grapharium.themes._base import Theme
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "gallery" / ".streamlit" / "config.toml"
 THEMES = gph.available_themes()
+# Examples of JSON files: they follow the same rules, except being in the docs
+CUSTOM = sorted((ROOT / "notebooks" / "custom_themes" / "themes").glob("*.json"))
 _DF = pd.DataFrame({"category": ["a", "b"], "value": [1.0, 2.0]})
 _COLORS = {"background": "#101010", "grid": "#303030", "categorical": ["#ff0000", "#00ff00"],
            "sequential": ["#202020", "#f0f0f0"], "diverging": ["#0000ff", "#ff0000"]}
@@ -38,6 +41,11 @@ def _restore():
     alt.renderers._plugins.clear()
     alt.renderers._plugins.update(plugins)
     alt.renderers.enable(active, **options)
+
+
+# For the rules that the themes of the package and the examples share
+_every_theme = pytest.mark.parametrize(
+    "name", [*THEMES, *CUSTOM], ids=lambda name: getattr(name, "name", name))
 
 
 def _contrast(a: str, b: str) -> float:
@@ -78,7 +86,7 @@ def test_theme_matches_streamlit_config(name):
         assert ours.grid.lower() == cfg["borderColor"].lower()
 
 
-@pytest.mark.parametrize("name", THEMES)
+@_every_theme
 def test_theme_is_readable(name):
     ours = load_theme(name)
     assert len(ours.categorical) >= 8
@@ -92,7 +100,7 @@ def test_theme_is_readable(name):
     assert 1.1 <= _contrast(ours.grid, ours.background) <= 2.5
 
 
-@pytest.mark.parametrize("name", THEMES)
+@_every_theme
 def test_text_on_fills_is_readable(name):
     ours = load_theme(name)
     # APCA: 45 is the minimum for large or bold text, like the labels on bars
@@ -105,7 +113,7 @@ def test_text_on_fills_is_readable(name):
             assert (theme.wcag_luminance(fill) > theme.DARK_TEXT_LUMINANCE) is dark_text, fill
 
 
-@pytest.mark.parametrize("name", THEMES)
+@_every_theme
 def test_sequential_palette_goes_away_from_the_background(name):
     ours = load_theme(name)
     luminance = [theme.wcag_luminance(c) for c in ours.sequential]
@@ -114,7 +122,7 @@ def test_sequential_palette_goes_away_from_the_background(name):
             < _contrast(ours.sequential[-1], ours.background))
 
 
-@pytest.mark.parametrize("name", THEMES)
+@_every_theme
 def test_font_ends_in_a_generic_one(name):
     # Without it, save_image draws no text where the font isn't installed
     last = load_theme(name).font.split(",")[-1].strip()

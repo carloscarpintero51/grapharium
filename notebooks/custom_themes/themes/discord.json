@@ -1,0 +1,14 @@
+{
+  "base": "dark",
+  "background": "#313338",
+  "grid": "#44474F",
+  "categorical": ["#5865F2", "#57F287", "#EB459E", "#FEE75C", "#00A8FC", "#ED4245", "#F0B232", "#949BA4"],
+  "sequential": ["#3A3D50", "#41477A", "#4A53A8", "#5865F2", "#7E89F5", "#A5ACF8", "#C9CDFB", "#EEF0FE"],
+  "diverging": ["#A5ACF8", "#7E89F5", "#5865F2", "#4A519F", "#3B3E4E", "#6B3B5C", "#A8407C", "#EB459E", "#F28CC3"],
+  "positive": "#3BC46F",
+  "negative": "#F2585B",
+  "warning": "#F0B232",
+  "neutral": "#949BA4",
+  "text": "#DBDEE1",
+  "font": "'Noto Sans', sans-serif"
+}

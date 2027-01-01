@@ -3,7 +3,8 @@
 The themes that come with the package, and the steps to propose a new one in a pull request.
 How to use them (`gph.set_theme`) is in [theme.md](theme.md#3-themes). For a theme only for you
 or your company there is no need to add it here: it can be a
-[JSON file](theme.md#a-theme-of-your-own).
+[JSON file](theme.md#a-theme-of-your-own), like those of
+[notebooks/custom_themes/](../notebooks/custom_themes/custom_themes.ipynb).
 
 ## 1. The themes
 

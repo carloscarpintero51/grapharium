@@ -59,6 +59,7 @@ gallery/           # Streamlit app (streamlit run gallery/app.py); home + one pa
   assets/          # logo (light and dark) and favicon
 notebooks/         # the same tests in Jupyter: <category>.ipynb (one per gallery section)
                    #   and index.ipynb (links, theme and image export)
+  custom_themes/   # examples of themes in JSON files (themes/) and the notebook that shows them
 tests/             # smoke tests: each chart is built and validated with to_dict()
 docs/              # chart-request.md (template to request charts),
                    #   colors.md (theme, palette, color_scheme and semantic colors),
