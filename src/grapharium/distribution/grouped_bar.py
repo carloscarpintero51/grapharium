@@ -7,8 +7,10 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
     Palette,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
@@ -59,6 +61,8 @@ def grouped_bar_chart(
     palette: Palette | None = None,
     reverse_palette: bool = False,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Grouped bars: one group per value of `x`, with one bar per series.
@@ -148,6 +152,15 @@ def grouped_bar_chart(
         on the value axis (vertical in horizontal charts), whatever RefLine.axis is, over the
         bars and with their text outside the data area. legend_zoom doesn't filter them (they
         keep their value within the axis). See core.RefLine.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields):
+        of values (axis="y", the default: a target range) or of categories (axis="x"), whatever the
+        orientation. A band on a category that isn't in the chart isn't drawn.
+        Their text goes outside the data area. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        category in `x` and the value in `y`, whatever the orientation. With Note.series, on the
+        bar of that series and in its color; otherwise, at the center of the group. A note on a
+        category that isn't in the chart isn't drawn. With legend_zoom, the notes of a hidden
+        series are hidden too. See core.Note.
     """
     check_legend_position("grouped_bar_chart", legend_position)
     b.check_radius("grouped_bar_chart", corner_radius)
@@ -167,16 +180,19 @@ def grouped_bar_chart(
     )
     # Room for the labels at the end of the bars, in px (also with legend_zoom: the domain
     # follows the visible series and the gap doesn't change)
-    scale = None
+    label_px, bar_labels = {}, {}
     if show_labels:
         shown = data[data[b.SHOW_LABEL]]
-        scale = b.label_scale(
-            orientation,
-            high_px=b.label_px(shown.loc[shown[_POSITIVE], y], value_format, orientation),
-            low_px=b.label_px(shown.loc[~shown[_POSITIVE], y], value_format, orientation),
-        )
+        label_px = {
+            "high_px": b.label_px(shown.loc[shown[_POSITIVE], y], value_format, orientation),
+            "low_px": b.label_px(shown.loc[~shown[_POSITIVE], y], value_format, orientation),
+        }
+        keys = zip(shown[x], shown[b.SERIES]) if series else shown[x]
+        bar_labels = b.bar_labels(keys, shown[y], shown[y], value_format, orientation)
+    bar_notes = b.bar_notes(notes, df, x, order, orientation, date_format,
+                            (float(low), float(high)), bar_labels)
+    scale = b.label_scale(orientation, **label_px, notes=bar_notes)
 
-    category = b.category_encoding(x, order, x_title, orientation, category_gap)
     legend_zoom = bool(legend_zoom and series and show_legend)
     hover, click, legend = b.selections(x, series, selection_name,
                                         legend_highlight and show_legend and not legend_zoom)
@@ -200,11 +216,18 @@ def grouped_bar_chart(
         return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
                                 show_axis=show_value_axis, show_grid=show_grid)
 
-    ref_rules, ref_texts = b.ref_layers(
-        "grouped_bar_chart", ref_lines, value_enc, orientation, data[y], value_format,
+    marks = b.annotations(
+        "grouped_bar_chart", df, x, order,
+        lambda field: b.category_encoding(field, order, x_title, orientation, category_gap, True),
+        value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
+        values=data[y], value_format=value_format, extent=(float(low), float(high)),
+        date_format=date_format,
+        gap=category_gap,
         groups=data[b.SERIES] if series else None,
-        series_colors=b.series_colors(series_order),
+        colors=b.series_colors(series_order) if series else None,
+        series_shift=lambda s: b.offset_center(s, orientation),
     )
+    category = b.category_encoding(x, order, x_title, orientation, category_gap, marks.fix_order)
     encoding = b.bar_encoding(orientation, category=category, value=value_enc(y), **offset)
     # With legend_zoom the legend doesn't dim: it hides
     encoding["opacity"] = b.bar_opacity(hover, click, None if legend_zoom else legend)
@@ -214,8 +237,8 @@ def grouped_bar_chart(
                                              fixed_domain=legend_zoom,
                                              palette=palette_kwargs,
                                              legend_position=legend_position,
-                                             legend_offset=b.ref_legend_offset(
-                                                 ref_texts, orientation, legend_position))
+                                             legend_offset=marks.legend_offset(
+                                                 legend_position))
 
     # Positive and negative bars in separate layers to round the end away from 0
     # (cornerRadiusEnd always rounds the same side, also in the negative ones).
@@ -231,8 +254,9 @@ def grouped_bar_chart(
     negative = base.transform_filter(~alt.datum[_POSITIVE]).mark_bar(
         **b.end_corners(orientation, positive=False, radius=corner_radius), **size,
     )
-    # The reference lines, over the bars (which would cover them) and below the labels
-    layers = [add_params(positive, legend), negative, *ref_rules]
+    # The bands, behind the bars; the reference lines, over them (they would be covered) and below
+    # the labels
+    layers = [*marks.bands, add_params(positive, legend), negative, *marks.rules]
 
     if show_labels:
         text = b.bar_encoding(orientation, category=category, value=f"{y}:Q", **offset)
@@ -248,13 +272,13 @@ def grouped_bar_chart(
             ),
         ]
 
-    layers += ref_texts
+    layers += marks.texts + marks.notes + [by_legend(note) for note in marks.series_notes]
 
     tooltip = b.column_tooltip(x, x_title, series, series_order, y_title or y,
                                value_format, show_total, tooltip_fields)
-    # With reference lines the strip takes the full height in px: they can be beyond the bars
+    # With annotations the strip takes the full height in px: they can be beyond the bars
     layers.append(b.hover_layer(columns, category, tooltip, hover, click, orientation,
-                                full_span=legend_zoom or show_labels or bool(ref_rules),
+                                full_span=legend_zoom or show_labels or bool(marks),
                                 gap=category_gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)

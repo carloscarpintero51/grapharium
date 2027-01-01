@@ -364,16 +364,15 @@ def scatter_chart(
     stroke = {} if filled else {"strokeWidth": _HOLLOW_WIDTH}
 
     # 1. Bands and reference lines: below the points; their texts, at the end
+    series_colors = ({str(c): theme.scale_color(c) for c in color_order}
+                     if color_kind == "N" else None)
     layers, band_texts = ref_band_layers(ref_bands, x_channel=x_channel, y_channel=y_channel,
-                                         x_kind="Q", clip=clip)
+                                         x_kind="Q", series_colors=series_colors, clip=clip)
     ref_rules, ref_texts = ref_line_layers(
         ref_lines, x_channel=x_channel, y_channel=y_channel, x_kind="Q",
         values=data[y], x_values=data[x],
         groups=data[color].astype(str) if color_kind == "N" else None,
-        series_colors=(
-            {str(c): theme.scale_color(c) for c in color_order}
-            if color_kind == "N" else None
-        ),
+        series_colors=series_colors,
         value_format=value_format, x_format=x_format, clip=clip,
         text_top=band_label_room(ref_bands),
     )
@@ -421,7 +420,8 @@ def scatter_chart(
                         opacity=label_opacity)
             )
     layers += band_texts + ref_texts
-    layers += note_layers(notes, x_channel=x_channel, y_channel=y_channel, x_kind="Q", clip=clip)
+    layers += note_layers(notes, x_channel=x_channel, y_channel=y_channel, x_kind="Q",
+                          series_colors=series_colors, clip=clip)
 
     chart = alt.layer(*layers)
     if not legend_zoom:

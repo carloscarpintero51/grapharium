@@ -2,17 +2,17 @@
 Dual axis: two variables with different units over the same ordered x axis, each with its own
 y axis (left and right). Two lines, or bars (left) and a line (right).
 
-Layers, from bottom to top: those of the left axis (reference rules, bars or line, points,
-reference texts), those of the right axis (the same, with a line), the cursor rule and, on top
-of everything, an invisible layer with one point per x value that receives the hover, the
+Layers, from bottom to top: those of the left axis (bands, reference rules, bars or line, points,
+texts of both and notes), those of the right axis (the same, with a line), the cursor rule and, on
+top of everything, an invisible layer with one point per x value that receives the hover, the
 click and the tooltip (with both values). Each axis groups its layers in a layer of its own:
 this way they share their scale and those of one axis don't mix with those of the other
 (resolve_scale(y="independent") between the two groups).
 """
 
 import dataclasses
-from collections.abc import Sequence
-from typing import Literal
+from collections.abc import Callable, Sequence
+from typing import Any, Literal
 
 import altair as alt
 import pandas as pd
@@ -20,15 +20,22 @@ import pandas as pd
 from grapharium.core import (
     ChartWidth,
     LineDash,
+    Note,
     Palette,
     PointShape,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
+    as_list,
+    band_label_room,
     click_selection,
     finalize,
     hover_selection,
     legend_selection,
+    note_layers,
+    on_categories,
+    ref_band_layers,
     ref_line_layers,
     scale_selection,
     static_domains,
@@ -47,6 +54,7 @@ _VALUE = "_gph_value"  # value of each row in long format (one series per axis)
 _SIDE = "_gph_side"  # original column of each row (y or y2) before preparing it
 _LEGEND_PARAM = "gph_dual_axis_legend"  # fixed name of the legend selection (see
 # core.legend_selection)
+_BAND_GAP = 0.1  # gap between bars of Vega-Lite (category_gap=None), as a fraction of the step
 
 
 def dual_axis_chart(
@@ -86,6 +94,8 @@ def dual_axis_chart(
     corner_radius: float = 4,
     category_gap: float | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
     show_legend: bool = True,
     legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
@@ -184,7 +194,16 @@ def dual_axis_chart(
         go against the axis of their `series` (the `y` / `y2` column or its title) and take its
         color, e.g. RefLine("mean", series="temp_max") is the mean of that line on the right axis;
         without `series`, against the left axis and in gray. Vertical (axis="x"): an event at a
-        value of x. See core.RefLine.
+        value of x (with bars, one of the categories or its date). See core.RefLine.
+    ref_bands : shaded ranges behind the data (list of core.RefBand or dicts with its fields).
+        Horizontal: a range of the axis of their `series` (the `y` / `y2` column or its title), in
+        its color; without `series`, of the left axis and in gray. Vertical (axis="x"): a range of
+        x; with bars or categories, from one category to another (one that isn't in the chart
+        leaves the band out). Those of the right axis tint the marks of the left one. See
+        core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields). `y` is a
+        value of the axis of their `series`, as in the bands; without `series`, of the left one.
+        See core.Note.
     show_legend : shows the legend.
     legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
         "right".
@@ -234,9 +253,20 @@ def dual_axis_chart(
 
     continuous = x_kind in ("T", "Q") and not bars
     clip = continuous and (zoom or pan)  # with zoom/pan the marks leave the data area
+    lines, bands, labels = (as_list(ref_lines, RefLine), as_list(ref_bands, RefBand),
+                            as_list(notes, Note))
+    if x_kind == "N":
+        label = _category_label(df[x], bars, date_format)
+        bands, labels = on_categories(bands, order, label), on_categories(labels, order, label)
+        if bars:
+            lines = on_categories(lines, order, label)
+    # With bars static_domains doesn't fix x, and a layer that only has some categories would put
+    # them in alphabetical order; a band would also remove the gap between the bars
+    partial = bars and bool(labels or any(item.axis == "x" for item in [*lines, *bands]))
+    gap = (_BAND_GAP if category_gap is None else category_gap) if bars else 0
     x_channel = ln.x_encoder(x_kind, order, title=x_title, show_grid=show_x_grid,
-                             axis_format=x_axis_format, clip=clip,
-                             gap=category_gap if bars else None)
+                             axis_format=x_axis_format, clip=clip, fix_order=partial,
+                             gap=gap if partial else category_gap if bars else None)
 
     def y_channel(side: int):
         """Encoding of the y axis of one side (0 = left, 1 = right) for a field."""
@@ -288,26 +318,21 @@ def dual_axis_chart(
         return alt.when(~legend).then(alt.value(ln.DIM_LEGEND)).otherwise(alt.value(1))
 
     x_enc = x_channel(ln.X)
-    refs = _split_ref_lines(ref_lines, y, y2, names)
+    refs, bands, labels = (_split_by_axis(items, y, y2, names, colors)
+                           for items in (lines, bands, labels))
     groups = []
     for side, name in enumerate(names):
         y_enc = y_channel(side)
         rows = data[data[ln.SERIES] == name]
-        # `series` was already validated when splitting them and `values` belongs to this axis
-        # only: giving them their color is enough (this way an axis without data doesn't raise an
-        # error, it just doesn't draw the line)
-        side_refs = [
-            dataclasses.replace(r, series=None, color=r.color or colors[side])
-            if r.series is not None else r
-            for r in refs[side]
-        ]
+        channels = {"x_channel": x_channel, "y_channel": y_enc, "x_kind": x_kind, "clip": clip}
+        layers, band_texts = ref_band_layers(bands[side], **channels,
+                                             category_pad=gap / 2 / (1 - gap))  # the gap too
         rules, texts = ref_line_layers(
-            side_refs, x_channel=x_channel, y_channel=y_enc, x_kind=x_kind,
-            values=rows[_VALUE],
-            value_format=(value_format, y2_value_format)[side],
-            date_format=date_format, clip=clip,
+            refs[side], **channels, values=rows[_VALUE],
+            value_format=(value_format, y2_value_format)[side], date_format=date_format,
+            text_top=band_label_room(bands[side]),
         )
-        layers = list(rules)
+        layers += rules
         # The legend selection goes on the left series (bars or line): it is the first layer with
         # color, the one that provides the legend (see core.legend_selection). The zoom/pan, on the
         # right line (there is always one): each parameter on one layer.
@@ -331,7 +356,8 @@ def dual_axis_chart(
                 hover, click, legend, show_points, point_size,
                 {"filled": True, "shape": point_shape, "clip": clip},
             )
-        groups.append(alt.layer(*layers, *texts))
+        groups.append(alt.layer(*layers, *band_texts, *texts,
+                                *note_layers(labels[side], **channels)))
 
     # Cursor rule (only with lines: with bars the bar is already highlighted) and invisible layer
     # (one point per x, on top of everything) with the hover, the click and the tooltip
@@ -373,6 +399,14 @@ def _source(
     return src
 
 
+def _category_label(values: pd.Series, bars: bool, date_format: str) -> Callable[[Any], str]:
+    """How the chart writes a value of x when it holds categories (see _source)."""
+    kind = ln.x_kind(values) if bars else "N"
+    if kind == "T":
+        return lambda v: pd.Timestamp(v).strftime(date_format)
+    return (lambda v: f"{v:g}") if kind == "Q" else str
+
+
 def _lookup(mapping: dict, name: str, column: str):
     """Value of a series in a dict by column or by title (None if it isn't there)."""
     if column in mapping:
@@ -380,21 +414,25 @@ def _lookup(mapping: dict, name: str, column: str):
     return mapping.get(name)
 
 
-def _split_ref_lines(
-    lines: Sequence[RefLine | dict] | None, y: str, y2: str, names: list[str],
-) -> tuple[list[RefLine], list[RefLine]]:
+def _split_by_axis(
+    items: list, y: str, y2: str, names: list[str], colors: list,
+) -> tuple[list, list]:
     """
-    Splits the reference lines between the left and right axes by their `series` (column or title;
-    it is normalized to the column). Vertical ones and those without a series go to the left.
+    Splits the reference lines, the bands or the notes between the left and right axes by their
+    `series` (column or title). Vertical ones and those without a series go to the left.
+
+    The series is replaced by its color: each axis only has the values of its own, so nothing else
+    is needed (this way an axis without data doesn't raise an error, it just doesn't draw them).
     """
-    left, right = [], []
-    columns = {y: y, y2: y2, names[0]: y, names[1]: y2}
-    for line in lines or []:
-        line = RefLine(**line) if isinstance(line, dict) else line
-        if line.series is not None:
-            if line.series not in columns:
-                raise ValueError(f"RefLine.series {line.series!r} not found in "
+    split = [], []
+    sides = {names[0]: 0, names[1]: 1, y: 0, y2: 1}
+    for item in items:
+        side = 0
+        if item.series is not None:
+            if item.series not in sides:
+                raise ValueError(f"{type(item).__name__}.series {item.series!r} not found in "
                                  f"{[y, y2]}")
-            line = dataclasses.replace(line, series=columns[line.series])
-        (right if line.axis == "y" and line.series == y2 else left).append(line)
-    return left, right
+            side = sides[item.series]
+            item = dataclasses.replace(item, series=None, color=item.color or colors[side])
+        split[side if getattr(item, "axis", "y") == "y" else 0].append(item)
+    return split

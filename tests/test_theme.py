@@ -258,6 +258,13 @@ _THEMED = {
     "dual_axis": lambda: gph.dual_axis_chart(
         _PEOPLE, x="name", y="score", y2="other",
         ref_lines=[gph.RefLine("mean", series="score")]),
+    "dual_axis_bands_and_notes": lambda: gph.dual_axis_chart(
+        _PEOPLE, x="name", y="score", y2="other",
+        ref_bands=[gph.RefBand(1, 2, label="Band", series="score")],
+        notes=[gph.Note("Note", "B", 4, series="other", distance=30)]),
+    "grouped_bar_bands_and_notes": lambda: gph.grouped_bar_chart(
+        _TWO_SERIES, x="t", y="v", series="s", ref_bands=[gph.RefBand(1, 2, label="Band")],
+        notes=[gph.Note("Note", 1, 2, series="b", distance=30)]),
     "line_gradient": lambda: gph.line_chart(
         _TWO_SERIES, x="t", y="v", series="s", area="gradient",
         ref_lines=[gph.RefLine("max", series="b")]),

@@ -38,9 +38,13 @@ from grapharium.core.layout import (
 from grapharium.core.annotations import (
     Note,
     RefBand,
+    as_list,
     band_label_room,
     note_layers,
+    note_size,
+    on_categories,
     ref_band_layers,
+    text_width,
 )
 from grapharium.core.reference import RefLine, ref_line_layers, ref_text_room
 from grapharium.core.theme import (
@@ -53,11 +57,13 @@ from grapharium.core.theme import (
 )
 
 __all__ = [
-    "CANVAS_MIN_ROWS", "CHART_PADDING", "EXPORT_WIDTH", "ImageFormat", "NO_PADDING", "PLAIN_DRAG", "SHIFT_DRAG", "ChartWidth", "GridStyle",
-    "LineDash", "Orientation", "Palette", "Note", "PointShape", "RefBand", "RefLine", "Renderer", "ValueFormat", "add_params", "approx_text_len",
-    "build_tooltip", "click_radius", "click_selection", "data_rows", "escape_field", "finalize",
-    "format_value", "get_renderer",
-    "grid_kwargs", "hover_selection", "legend_selection", "band_label_room", "note_layers", "ref_band_layers", "ref_line_layers", "ref_text_room", "reset_palette",
-    "save_image", "scale_selection",
-    "set_grid_style", "set_hover", "set_palette", "set_theme", "static_domains", "to_image", "to_long", "top_n_mask", "value_axis", "with_renderer",
+    "add_params", "approx_text_len", "as_list", "band_label_room", "build_tooltip",
+    "CANVAS_MIN_ROWS", "CHART_PADDING", "ChartWidth", "click_radius", "click_selection",
+    "data_rows", "escape_field", "EXPORT_WIDTH", "finalize", "format_value", "get_renderer",
+    "grid_kwargs", "GridStyle", "hover_selection", "ImageFormat", "legend_selection", "LineDash",
+    "NO_PADDING", "Note", "note_layers", "note_size", "on_categories", "Orientation", "Palette",
+    "PLAIN_DRAG", "PointShape", "ref_band_layers", "ref_line_layers", "ref_text_room", "RefBand",
+    "RefLine", "Renderer", "reset_palette", "save_image", "scale_selection", "set_grid_style",
+    "set_hover", "set_palette", "set_theme", "SHIFT_DRAG", "static_domains", "text_width",
+    "to_image", "to_long", "top_n_mask", "value_axis", "ValueFormat", "with_renderer",
 ]

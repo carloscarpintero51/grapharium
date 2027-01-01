@@ -306,8 +306,9 @@ def line_chart(
     layers = []
 
     # 0. Bands: below everything; their texts, at the end
+    series_colors = {s: theme.scale_color(s) for s in series_order}
     bands, band_texts = ref_band_layers(ref_bands, x_channel=x_channel, y_channel=y_channel,
-                                        x_kind=x_kind, clip=clip)
+                                        x_kind=x_kind, series_colors=series_colors, clip=clip)
     layers += bands
 
     # 1. Fill below each line (one layer per series: a gradient can't depend on the color
@@ -325,7 +326,7 @@ def line_chart(
     ref_rules, ref_texts = ref_line_layers(
         ref_lines, x_channel=x_channel, y_channel=y_channel, x_kind=x_kind,
         values=data[y], groups=data[ln.SERIES],
-        series_colors={s: theme.scale_color(s) for s in series_order},
+        series_colors=series_colors,
         value_format=value_format, date_format=date_format, clip=clip,
         text_top=band_label_room(ref_bands),
     )
@@ -368,7 +369,8 @@ def line_chart(
                     text=alt.Text(f"{_END_TEXT}:N"))
         )
     layers += band_texts + ref_texts
-    layers += note_layers(notes, x_channel=x_channel, y_channel=y_channel, x_kind=x_kind, clip=clip)
+    layers += note_layers(notes, x_channel=x_channel, y_channel=y_channel, x_kind=x_kind,
+                          series_colors=series_colors, clip=clip)
 
     # 7. Invisible layer (one point per x, on top of everything): hover, click and tooltip.
     #    Without y, all the points sit at half height and the voronoi of nearest becomes

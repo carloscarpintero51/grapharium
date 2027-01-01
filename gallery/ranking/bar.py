@@ -169,6 +169,24 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "A band over some categories (`axis=\"x\"`) or over a range of values (the default), and a "
+    "note on one bar. The dates can be passed as dates, although the axis writes them as months."
+)
+with show_code():
+    st.altair_chart(
+        gph.bar_chart(
+            rain, x="month", y="precipitation", date_format="%b", orientation="vertical",
+            value_format=".0f", y_title="Rain (mm)",
+            ref_bands=[gph.RefBand("2015-05-01", "2015-07-01", axis="x", label="Dry months")],
+            notes=[
+                gph.Note("Wettest month", x="2015-12-01", y=284.5, position="left",
+                         distance=50),
+            ],
+        )
+    )
+
 st.subheader("Selection")
 st.caption("Click a bar to select its country (shift+click for several).")
 with show_code():

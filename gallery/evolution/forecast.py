@@ -172,6 +172,24 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "A band over the summer of the forecast and a note on the warmest month so far, in the color "
+    "of their line (`series`)."
+)
+with show_code():
+    st.altair_chart(
+        gph.forecast_chart(
+            seattle, x="month", actual="actual", forecast="forecast", value_format=".1f",
+            date_format="%b %Y", y_title="Max temperature (°C)",
+            ref_bands=[
+                gph.RefBand("2015-06-01", "2015-08-01", axis="x", label="Next summer",
+                            series="Forecast"),
+            ],
+            notes=[gph.Note("Warmest month", x="2014-07-01", y=26.9, series="Actual")],
+        )
+    )
+
 st.subheader("Zoom and pan")
 st.caption("Scroll to zoom and drag to pan the date axis; double click resets.")
 with show_code():

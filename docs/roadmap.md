@@ -58,7 +58,8 @@ Two more annotations, used the same way as `RefLine`:
 - `RefBand`: a shaded range on an axis, such as a target range, a recession or a season.
 - `Note`: a short text anchored to a point of the chart.
 
-Available in the line and scatter charts (`ref_bands` and `notes`). Pending: the rest.
+Available (`ref_bands` and `notes`) in the line, forecast, dual axis and scatter charts and in the bar
+charts (bar, grouped, stacked and percent stacked). Pending: the rest.
 
 ### 5. Language and regional formats
 
