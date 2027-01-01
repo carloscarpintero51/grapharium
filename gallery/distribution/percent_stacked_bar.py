@@ -120,6 +120,19 @@ with show_code():
         )
     )
 
+st.subheader("Bands")
+st.caption(
+    "A band over a category, with its text above the chart: every car with 8 cylinders in the "
+    "dataset comes from the US."
+)
+with show_code():
+    st.altair_chart(
+        gph.percent_stacked_bar_chart(
+            cars, x="Cylinders", y="size", series="Origin", value_format=",.0f",
+            ref_bands=[gph.RefBand("8 cyl", "8 cyl", axis="x", label="Only from the US")],
+        )
+    )
+
 st.subheader("Selection")
 st.caption(
     "Click a bar to select its month; click the legend to highlight a weather type. "

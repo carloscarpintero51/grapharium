@@ -129,6 +129,21 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "A band over a range of values, to see which varieties are close to the average, and a note at "
+    "the end of a bar."
+)
+with show_code():
+    st.altair_chart(
+        gph.stacked_bar_chart(
+            by_variety, x="variety", y="yield", series="site", value_format=",.0f",
+            orientation="horizontal", height=450,
+            ref_bands=[gph.RefBand(392, 434, label="Mean ± 5%")],
+            notes=[gph.Note("Lowest yield", x="Svansota", y=365)],
+        )
+    )
+
 st.subheader("Selection")
 st.caption(
     "Click a bar to select its month; click the legend to highlight a weather type. "

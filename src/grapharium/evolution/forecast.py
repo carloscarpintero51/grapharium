@@ -2,11 +2,11 @@
 Forecast: the actual series up to today and the forecast ahead, with its confidence intervals
 (one or several levels) as bands or as thin lines.
 
-Layers, from bottom to top: intervals (bands or lines of their limits), rules of the reference
-lines (including the actual/forecast split), cursor rule, lines (actual, forecast and
-comparison), points under the cursor, texts of the reference lines and, on top of everything, an
-invisible layer with one point per x value that receives the hover, the click and the tooltip
-(with the value of each line and of each interval).
+Layers, from bottom to top: reference bands, intervals (bands or lines of their limits), rules of
+the reference lines (including the actual/forecast split), cursor rule, lines (actual, forecast
+and comparison), points under the cursor, texts of the bands and of the reference lines, notes
+and, on top of everything, an invisible layer with one point per x value that receives the hover,
+the click and the tooltip (with the value of each line and of each interval).
 """
 
 from collections.abc import Mapping, Sequence
@@ -18,15 +18,20 @@ import pandas as pd
 from grapharium.core import (
     ChartWidth,
     LineDash,
+    Note,
     Palette,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
+    band_label_room,
     build_tooltip,
     click_selection,
     finalize,
     format_value,
     hover_selection,
+    note_layers,
+    ref_band_layers,
     ref_line_layers,
     scale_selection,
     static_domains,
@@ -95,6 +100,8 @@ def forecast_chart(
     palette: Palette | None = None,
     reverse_palette: bool = False,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
     show_legend: bool = True,
     legend_position: LegendPosition = "top",
 ) -> alt.LayerChart:
@@ -198,6 +205,12 @@ def forecast_chart(
     ref_lines : reference lines (list of core.RefLine or dicts with its fields): horizontal at a
         value of y (a target, a capacity) or a statistic ("mean"... of all the lines or of one with
         `series`, e.g. RefLine("max", series="Actual")), or vertical at a value of x.
+    ref_bands : shaded ranges below the data and the intervals (list of core.RefBand or dicts with
+        its fields): vertical over a range of x (a campaign, a holiday season) or horizontal over a
+        range of y (a target range). Their limits count for the domain of the axis. See
+        core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), to explain
+        a peak or a turn of the forecast. See core.Note.
     show_legend : shows the legend, with the dash of each line. Only with more than one line.
     legend_position : side of the chart for the legend: "top" (default), "bottom", "left" or
         "right".
@@ -291,9 +304,13 @@ def forecast_chart(
     )
     x_enc, y_enc = x_channel(ln.X), y_channel(_Y)
     fill = theme.scale_color(forecast_label)
-    layers = []
+    series_colors = {s: theme.scale_color(s) for s in series_order}
 
-    # 1. Intervals, below everything. Without a color channel: the legend is that of the lines
+    # 0. Reference bands: below everything; their texts, at the end
+    layers, band_texts = ref_band_layers(ref_bands, x_channel=x_channel, y_channel=y_channel,
+                                         x_kind=x_kind, series_colors=series_colors, clip=clip)
+
+    # 1. Intervals, below the lines. Without a color channel: the legend is that of the lines
     for level, (_, frame) in enumerate(bands):
         if frame.empty:
             continue
@@ -316,8 +333,9 @@ def forecast_chart(
     ref_rules, ref_texts = ref_line_layers(
         [*splits, *(ref_lines or [])], x_channel=x_channel, y_channel=y_channel,
         x_kind=x_kind, values=data[_Y], groups=data[ln.SERIES],
-        series_colors={s: theme.scale_color(s) for s in series_order},
+        series_colors=series_colors,
         value_format=value_format, date_format=date_format, clip=clip,
+        text_top=band_label_room(ref_bands),
     )
     layers += ref_rules
 
@@ -337,7 +355,9 @@ def forecast_chart(
         data.dropna(subset=[_Y]), {"x": x_enc, "y": y_enc, "color": color}, hover, click,
         None, False, 30, {"filled": True, "clip": clip},
     )
-    layers += ref_texts
+    layers += band_texts + ref_texts
+    layers += note_layers(notes, x_channel=x_channel, y_channel=y_channel, x_kind=x_kind,
+                          series_colors=series_colors, clip=clip)
 
     # 6. Invisible layer (one point per x, on top of everything): hover, click and tooltip
     selectors = alt.Chart(columns).mark_point(opacity=0, clip=clip).encode(

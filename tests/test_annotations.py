@@ -8,18 +8,26 @@ import pytest
 import vl_convert as vlc
 
 import grapharium as gph
-from grapharium.core import theme
+from grapharium.core import RefLine, theme
+from grapharium.core.annotations import on_categories
 
 DATES = pd.DataFrame({"date": pd.date_range("2026-01-01", periods=10, freq="MS"),
                       "value": np.arange(10.0) + 5})
 NUMBERS = DATES.assign(date=range(10))
 CATEGORIES = DATES.assign(date=list("abcdefghij"))
+FORECAST = NUMBERS.assign(actual=NUMBERS["value"].where(NUMBERS["date"] < 7),
+                          forecast=NUMBERS["value"].where(NUMBERS["date"] >= 7))
+DUAL = DATES.assign(value2=DATES["value"] * 100)
+DUAL_NUMBERS = DUAL.assign(date=range(10))
 KW = {"width": 400, "height": 300}
 
 CHARTS = {
     "line": lambda **kw: gph.line_chart(NUMBERS, **KW, **kw),
     "scatter": lambda **kw: gph.scatter_chart(NUMBERS, x="date", y="value", **KW, **kw),
+    "forecast": lambda **kw: gph.forecast_chart(FORECAST, **KW, **kw),
 }
+# The layers of each axis of dual_axis go in a group: its tests are apart
+ALL = {**CHARTS, "dual_axis": lambda **kw: gph.dual_axis_chart(DUAL_NUMBERS, **KW, **kw)}
 
 
 def _rows(spec: dict, layer: dict) -> list[dict]:
@@ -28,9 +36,15 @@ def _rows(spec: dict, layer: dict) -> list[dict]:
 
 
 def _layers(chart, mark: str, column: str) -> list[dict]:
-    """Layers of type `mark` whose data has `column`, in order."""
+    """Layers of type `mark` whose data has `column`, in order (also inside the groups)."""
     spec = chart.to_dict()
-    return [layer for layer in spec["layer"] if layer["mark"]["type"] == mark
+
+    def units(layer):
+        if "layer" not in layer:
+            return [layer]
+        return [unit for child in layer["layer"] for unit in units(child)]
+
+    return [layer for layer in units(spec) if layer["mark"]["type"] == mark
             and column in (_rows(spec, layer) or [{}])[0]]
 
 
@@ -47,7 +61,7 @@ def _rects(chart) -> list[tuple[float, float, float, float]]:
             for x, y, w, h in found]
 
 
-@pytest.mark.parametrize("name", CHARTS)
+@pytest.mark.parametrize("name", ALL)
 @pytest.mark.parametrize("kwargs", [
     {"ref_bands": [gph.RefBand(6, 8, label="Range")]},
     {"ref_bands": [{"start": 6}, {"end": 3, "axis": "x", "label": "Before"}]},
@@ -59,7 +73,7 @@ def _rects(chart) -> list[tuple[float, float, float, float]]:
     {"ref_bands": [], "notes": None},
 ])
 def test_builds_and_compiles(name, kwargs):
-    vlc.vegalite_to_vega(CHARTS[name](**kwargs).to_dict())
+    vlc.vegalite_to_vega(ALL[name](**kwargs).to_dict())
 
 
 @pytest.mark.parametrize("name", CHARTS)
@@ -67,8 +81,11 @@ def test_bands_are_below_everything_and_notes_above_the_data(name):
     spec = CHARTS[name](ref_bands=[gph.RefBand(6, 8, label="Range")],
                         ref_lines=[gph.RefLine(7)], notes=[gph.Note("Note", 2, 7)]).to_dict()
     marks = [layer["mark"]["type"] for layer in spec["layer"]]
-    data_mark = marks.index("line" if name == "line" else "point")
+    data_mark = marks.index("point" if name == "scatter" else "line")
     texts = [i for i, mark in enumerate(marks) if mark == "text"]
+    if name == "forecast":  # the line of the split and its text
+        marks.remove("rule")
+        texts.pop()
     assert marks[:2] == ["rect", "rule"]
     assert len(texts) == 2 and min(texts) > data_mark
 
@@ -81,13 +98,13 @@ def test_band_limits_are_ordered():
         }
 
 
-@pytest.mark.parametrize("name", CHARTS)
+@pytest.mark.parametrize("name", ALL)
 def test_open_bands_reach_the_edge(name):
     width, height = KW["width"], KW["height"]
     for band, side, edge in ((gph.RefBand(start=8), 1, 0), (gph.RefBand(end=8), 3, height),
                              (gph.RefBand(start=4, axis="x"), 2, width),
                              (gph.RefBand(end=4, axis="x"), 0, 0)):
-        rect, = _rects(CHARTS[name](ref_bands=[band]))
+        rect, = _rects(ALL[name](ref_bands=[band]))
         assert rect[side] == pytest.approx(edge)
         other = (1, 3) if band.axis == "x" else (0, 2)  # the whole height or width
         assert [rect[i] for i in other] == [0, height if band.axis == "x" else width]
@@ -168,9 +185,9 @@ def test_band_errors(band):
         CHARTS["line"](ref_bands=[band])
 
 
-@pytest.mark.parametrize("name", CHARTS)
+@pytest.mark.parametrize("name", ALL)
 def test_note_is_anchored_to_its_point(name):
-    chart = CHARTS[name](notes=[gph.Note("Here", 2, 7, color="#123456")])
+    chart = ALL[name](notes=[gph.Note("Here", 2, 7, color="#123456")])
     text, = _layers(chart, "text", "_gph_note_x")
     ring, = _layers(chart, "point", "_gph_note_x")
     for layer in (text, ring):
@@ -188,7 +205,7 @@ def test_note_line_only_when_the_text_is_far():
     assert rule["mark"]["color"] == theme.NEUTRAL
     plain = CHARTS["line"](notes=[gph.Note("n", 2, 7, distance=30, marker=False)])
     assert not _layers(plain, "point", "_gph_note_x")
-    assert _layers(plain, "rule", "_gph_note_x")[0]["mark"]["yOffset"] == 0
+    assert _layers(plain, "rule", "_gph_note_x")[0]["mark"].get("yOffset", 0) == 0
 
 
 def test_multiline_note_keeps_its_distance():
@@ -222,7 +239,8 @@ def test_note_errors(note):
 @pytest.mark.parametrize("name", CHARTS)
 def test_empty_data(name):
     fn = getattr(gph, f"{name}_chart")
-    chart = fn(NUMBERS.iloc[:0], x="date", y="value",
+    columns = {} if name == "forecast" else {"y": "value"}
+    chart = fn((FORECAST if name == "forecast" else NUMBERS).iloc[:0], x="date", **columns,
                ref_bands=[gph.RefBand(6, 8, label="Range")], notes=[gph.Note("n", 2, 7)])
     assert len(_bands(chart)) == 1
     vlc.vegalite_to_vega(chart.to_dict())
@@ -237,3 +255,109 @@ def test_annotations_do_not_block_the_cursor():
     kinds = {mark["type"] for mark in marks if mark.get("interactive") is False}
     assert {"rect", "text", "rule"} <= kinds
     assert all(mark.get("interactive") is False for mark in marks if mark["type"] == "text")
+
+
+@pytest.mark.parametrize("name", ["line", "scatter"])
+def test_series_gives_its_color(name):
+    df = NUMBERS.assign(s=["a", "b"] * 5)
+    kind = {"series": "s"} if name == "line" else {"color": "s"}
+    chart = getattr(gph, f"{name}_chart")(
+        df, x="date", y="value", **kind, ref_bands=[gph.RefBand(6, 8, series="b", label="B")],
+        notes=[gph.Note("n", 2, 7, series="a"), gph.Note("n", 2, 7, series="a", color="#123456")])
+    band, = _bands(chart)
+    assert band["mark"]["color"] == {"expr": "scale('color', \"b\")"}
+    colors = [layer["mark"]["color"] for layer in _layers(chart, "text", "_gph_note_x")]
+    assert colors == [{"expr": "scale('color', \"a\")"}, "#123456"]
+
+
+def test_series_errors():
+    for item in ({"ref_bands": [gph.RefBand(1, 2, series="nope")]},
+                 {"notes": [gph.Note("n", 2, 7, series="nope")]}):
+        for chart in (CHARTS["scatter"], CHARTS["forecast"], ALL["dual_axis"]):
+            with pytest.raises(ValueError, match="series"):
+                chart(**item)
+
+
+def test_forecast_split_text_goes_below_the_band_label():
+    def text_at(**kwargs):
+        return _layers(CHARTS["forecast"](**kwargs), "text", "_gph_ref")[0]["mark"]["y"]
+
+    assert text_at() == 0
+    assert text_at(ref_bands=[gph.RefBand(7, 9, axis="x", label="Horizon")]) > 0
+
+
+# ---------- dual_axis: each annotation on one of the axes ----------
+
+@pytest.mark.parametrize("series", ["value2", "Right"])
+def test_dual_axis_series_picks_the_axis(series):
+    spec = gph.dual_axis_chart(
+        DUAL, y2_title="Right", **KW,
+        ref_bands=[gph.RefBand(600, 800, series=series), gph.RefBand(6, 8),
+                   gph.RefBand("2026-02-01", "2026-03-01", axis="x", series=series)],
+        notes=[gph.Note("left", "2026-02-01", 7), gph.Note("right", "2026-02-01", 700,
+                                                           series=series)],
+    ).to_dict()
+
+    def found(group, mark):
+        return [(layer["mark"]["color"], _rows(spec, layer)[0]) for layer in group["layer"]
+                if layer["mark"]["type"] == mark and "_gph_annotation_text" in
+                (_rows(spec, layer) or [{}])[0]]
+
+    left, right = spec["layer"][:2]
+    color = {"expr": "scale('color', \"Right\")"}
+    assert [c for c, _ in found(left, "rect")] == [theme.NEUTRAL, color]  # the vertical one
+    assert [(c, row["_gph_band_start"]) for c, row in found(right, "rect")] == [(color, 600)]
+    assert [row["_gph_annotation_text"] for _, row in found(left, "text")] == ["left"]
+    assert [(c, row["_gph_annotation_text"]) for c, row in found(right, "text")] == [
+        (color, "right")]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ref_bands": [gph.RefBand("2026-02-01", "2026-03-01", axis="x")]},
+    {"ref_bands": [gph.RefBand("Mar", "Feb", axis="x")]},
+    {"ref_lines": [gph.RefLine("2026-03-01", axis="x")]},
+    {"ref_lines": [gph.RefLine("Mar", axis="x")]},
+    {"notes": [gph.Note("n", pd.Timestamp("2026-03-01"), 2)]},
+])
+def test_dual_axis_bars_keep_their_order_and_gap(kwargs):
+    def bars(**extra):
+        """Left and width of the bars, in the order of the data."""
+        chart = gph.dual_axis_chart(DUAL.head(4), y_mark="bar", date_format="%b", **KW, **extra)
+        svg = vlc.vegalite_to_svg(chart.to_dict())
+        found = re.findall(r'aria-roledescription="bar" d="M([\d.]+),[\d.]+h([\d.]+)v', svg)
+        return [(float(x), float(w)) for x, w in found]
+
+    assert len(bars()) == 4 and sorted(bars()) == bars()
+    assert sum(bars(**kwargs), ()) == pytest.approx(sum(bars(), ()))
+
+
+def test_dual_axis_band_covers_whole_bars():
+    chart = gph.dual_axis_chart(DUAL, y_mark="bar", date_format="%b", **KW,
+                                ref_bands=[gph.RefBand("2026-02-01", "2026-03-01", axis="x")])
+    (left, _, right, _), = _rects(chart)
+    step = KW["width"] / len(DUAL)
+    assert [left / step, right / step] == pytest.approx([1, 3], abs=0.01)
+
+
+# ---------- categories ----------
+
+def test_on_categories():
+    months = ["Mar", "Jan", "Feb"]
+
+    def label(value):
+        return pd.Timestamp(value).strftime("%b")
+
+    def limits(*args):
+        kept = on_categories([gph.RefBand(*args, axis="x")], months, label)
+        return [(band.start, band.end) for band in kept]
+
+    assert limits("2026-03-01", "Jan") == [("Mar", "Jan")]
+    assert limits("Feb", "Mar") == [("Mar", "Feb")]  # in the order of the chart
+    assert limits("Jan") == [("Jan", None)]
+    assert limits("Dec", "Jan") == limits("soon") == []
+    kept = on_categories([gph.RefBand(1, 2), gph.Note("n", "2026-01-01", 1), RefLine(3),
+                          gph.Note("n", "Dec", 1), gph.Note("n", None, 1),
+                          RefLine("Jan", axis="x"), RefLine("Dec", axis="x")], months, label)
+    assert kept == [gph.RefBand(1, 2), gph.Note("n", "Jan", 1), RefLine(3),
+                    RefLine("Jan", axis="x")]
+    assert on_categories([gph.Note("n", 2, 1)], [1, 2]) == [gph.Note("n", 2, 1)]

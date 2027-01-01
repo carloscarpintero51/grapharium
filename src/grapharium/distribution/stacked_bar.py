@@ -7,8 +7,10 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
     Palette,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
@@ -66,6 +68,8 @@ def stacked_bar_chart(
     palette: Palette | None = None,
     reverse_palette: bool = False,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Stacked bars: one bar per value of `x`, with one segment per series.
@@ -163,6 +167,15 @@ def stacked_bar_chart(
         area. RefLine.series is not available: the segments of a series don't start at 0, so
         they can't be compared with a line. With legend_zoom, they are only visible when no
         series is chosen. See core.RefLine.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields):
+        of values (axis="y", the default: a target range) or of categories (axis="x"), whatever the
+        orientation. A band on a category that isn't in the chart isn't drawn. Their text goes
+        outside the data area. With legend_zoom, they are only visible when no series is chosen.
+        See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        category in `x` and the value in `y`, whatever the orientation. A note on a category that
+        isn't in the chart isn't drawn. With legend_zoom, they are only visible when no series is
+        chosen. See core.Note.
     """
     check_legend_position("stacked_bar_chart", legend_position)
     b.check_radius("stacked_bar_chart", corner_radius)
@@ -181,15 +194,17 @@ def stacked_bar_chart(
         extent=_stack_extent(data, x, y),
     )
     columns[_TOP] = wide.clip(lower=0).sum(axis=1).to_numpy()  # height of the positive stack
-    scale = None
+    label_px, bar_labels = 0, {}
     if show_labels:
         columns[b.SHOW_LABEL] = top_n_mask(columns[b.TOTAL], max_labels)
         # Room for the totals (always at the end of the positive stack), in px
-        shown = columns.loc[columns[b.SHOW_LABEL], b.TOTAL]
-        scale = b.label_scale(orientation,
-                              high_px=b.label_px(shown, value_format, orientation))
+        shown = columns[columns[b.SHOW_LABEL]]
+        label_px = b.label_px(shown[b.TOTAL], value_format, orientation)
+        bar_labels = b.bar_labels(shown[x], shown[_TOP], shown[b.TOTAL], value_format, orientation)
+    bar_notes = b.bar_notes(notes, df, x, order, orientation, date_format,
+                            _stack_extent(data, x, y), bar_labels)
+    scale = b.label_scale(orientation, high_px=label_px, notes=bar_notes)
 
-    category = b.category_encoding(x, order, x_title, orientation, gap)
     legend_zoom = bool(legend_zoom and series and show_legend)
     hover, click, legend = b.selections(x, series, selection_name,
                                         legend_highlight and show_legend and not legend_zoom)
@@ -202,8 +217,16 @@ def stacked_bar_chart(
         return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
                                 show_axis=show_value_axis, show_grid=show_grid)
 
-    ref_rules, ref_texts = b.ref_layers("stacked_bar_chart", ref_lines, value_enc, orientation,
-                                        columns[b.TOTAL], value_format)
+    marks = b.annotations(
+        "stacked_bar_chart", df, x, order,
+        lambda field: b.category_encoding(field, order, x_title, orientation, gap, True),
+        value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
+        values=columns[b.TOTAL], value_format=value_format, extent=_stack_extent(data, x, y),
+        date_format=date_format,
+        gap=gap,
+        colors=b.series_colors(series_order) if series else None,
+    )
+    category = b.category_encoding(x, order, x_title, orientation, gap, marks.fix_order)
     value = value_enc(y if legend_zoom else b.Y0)
     # With legend_zoom the legend doesn't dim: it hides
     opacity = b.bar_opacity(hover, click, None if legend_zoom else legend)
@@ -211,8 +234,7 @@ def stacked_bar_chart(
     color = (b.color_encoding(series_order, legend=bool(series) and show_legend,
                               fixed_domain=legend_zoom, palette=palette_kwargs,
                               legend_position=legend_position,
-                              legend_offset=b.ref_legend_offset(ref_texts, orientation,
-                                                                legend_position))
+                              legend_offset=marks.legend_offset(legend_position))
              if series or palette is not None else None)
 
     tooltip = b.column_tooltip(x, x_title, series, series_order, y_title or y,
@@ -246,8 +268,9 @@ def stacked_bar_chart(
         """
         return chart.transform_filter(_NO_LEGEND) if legend_zoom else chart
 
-    # The reference lines, over the bars (which would cover them) and below the labels
-    layers += [full_stack(rule) for rule in ref_rules]
+    # The bands, behind the bars; the reference lines, over them (they would be covered) and below
+    # the labels
+    layers = [*map(full_stack, marks.bands), *layers, *map(full_stack, marks.rules)]
     at_top = b.bar_encoding(orientation, category=category, value=f"{_TOP}:Q")
     if crosshair:
         # Only the value channel: without a category, the rule crosses the whole chart
@@ -266,10 +289,10 @@ def stacked_bar_chart(
             .mark_text(fontSize=11, color=theme.NEUTRAL, **b.end_label(orientation, True))
             .encode(text=alt.Text(f"{b.TOTAL}:Q", format=value_format), **at_top)
         )
-    layers += [full_stack(text) for text in ref_texts]
-    # With reference lines the strip takes the full height in px: they can be beyond the bars
+    layers += map(full_stack, marks.texts + marks.notes + marks.series_notes)
+    # With annotations the strip takes the full height in px: they can be beyond the bars
     layers.append(b.hover_layer(columns, category, tooltip, hover, click, orientation,
-                                full_span=legend_zoom or show_labels or bool(ref_rules),
+                                full_span=legend_zoom or show_labels or bool(marks),
                                 gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)

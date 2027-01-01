@@ -71,6 +71,25 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "July was both the driest and the warmest month. A note with `series` reads its value on the "
+    "axis of that series and takes its color; without it, on the left axis."
+)
+with show_code():
+    st.altair_chart(
+        gph.dual_axis_chart(
+            seattle, x="month", y="precipitation", y2="temp_max", y_mark="bar",
+            date_format="%b", y_title="Precipitation (mm)",
+            y2_title="Max temperature (°C)", value_format=",.0f", y2_value_format=".1f",
+            ref_bands=[gph.RefBand("2015-05-01", "2015-07-01", axis="x", label="Dry months")],
+            notes=[
+                gph.Note("2 mm", x="2015-07-01", y=2.3),
+                gph.Note("28 °C", x="2015-07-01", y=28.1, series="temp_max"),
+            ],
+        )
+    )
+
 st.subheader("Two lines")
 st.caption(
     "Life expectancy and fertility in India: each axis fits its own range, and the "

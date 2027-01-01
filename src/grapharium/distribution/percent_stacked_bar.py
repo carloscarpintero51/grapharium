@@ -9,10 +9,13 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
     Palette,
+    RefBand,
     RefLine,
     ValueFormat,
+    as_list,
     finalize,
 )
 from grapharium.core import theme
@@ -56,6 +59,8 @@ def percent_stacked_bar_chart(
     palette: Palette | None = None,
     reverse_palette: bool = False,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     100% stacked bars: they all have the same length and each segment is the share of its
@@ -139,6 +144,14 @@ def percent_stacked_bar_chart(
         axis (vertical in horizontal charts), whatever RefLine.axis is, over the bars and with
         their text outside the data area. Statistics and RefLine.series are not available: all
         the bars measure 100% and the segments don't start at 0. See core.RefLine.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields):
+        of percentages from 0 to 1 (axis="y", the default) or of categories (axis="x"), whatever
+        the orientation. A band on a category that isn't in the chart isn't drawn. The bars fill the
+        whole axis, so a range of percentages is only visible between them. Their text goes
+        outside the data area. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        category in `x` and the value in `y`, whatever the orientation. `y` goes from 0 to 1.
+        A note on a category that isn't in the chart isn't drawn. See core.Note.
     """
     check_legend_position("percent_stacked_bar_chart", legend_position)
     b.check_radius("percent_stacked_bar_chart", corner_radius)
@@ -158,18 +171,28 @@ def percent_stacked_bar_chart(
     )
     columns[_ABS_TOTAL] = data.groupby(x)[y].sum().reindex(order).to_numpy()
 
-    category = b.category_encoding(x, order, x_title, orientation, gap)
     hover, click, legend = b.selections(x, series, selection_name,
                                         legend_highlight and show_legend)
 
+    _check_shares(ref_lines, ref_bands, notes)
+    bar_notes = b.bar_notes(notes, df, x, order, orientation, date_format, (0.0, 1.0))
+    scale = b.label_scale(orientation, notes=bar_notes) or alt.Scale()
+    scale.domain = [0, 1]
+
     def value_enc(field: str) -> alt.X | alt.Y:
-        return b.value_encoding(field, y_title, axis_format, orientation,
-                                scale=alt.Scale(domain=[0, 1]),
+        return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
                                 show_axis=show_value_axis, show_grid=show_grid)
 
-    _check_ref_lines(ref_lines)
-    ref_rules, ref_texts = b.ref_layers("percent_stacked_bar_chart", ref_lines, value_enc,
-                                        orientation, data[_SHARE], percent_format)
+    marks = b.annotations(
+        "percent_stacked_bar_chart", df, x, order,
+        lambda field: b.category_encoding(field, order, x_title, orientation, gap, True),
+        value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
+        values=data[_SHARE], value_format=percent_format, extent=(0.0, 1.0),
+        date_format=date_format,
+        gap=gap,
+        colors=b.series_colors(series_order) if series else None,
+    )
+    category = b.category_encoding(x, order, x_title, orientation, gap, marks.fix_order)
     encoding = b.bar_encoding(orientation, category=category, value=value_enc(b.Y0),
                               value2=f"{b.Y1}:Q")
     encoding["opacity"] = b.bar_opacity(hover, click, legend)
@@ -178,10 +201,11 @@ def percent_stacked_bar_chart(
     encoding["color"] = b.color_encoding(series_order, legend=bool(series) and show_legend,
                                          palette=palette_kwargs,
                                          legend_position=legend_position,
-                                         legend_offset=b.ref_legend_offset(
-                                             ref_texts, orientation, legend_position))
+                                         legend_offset=marks.legend_offset(legend_position))
     layers = b.segment_layers(data, encoding, legend, orientation, corner_radius, size)
-    layers += ref_rules  # over the bars (which would cover them) and below the labels
+    # The bands, behind the bars; the reference lines, over them (they would be covered) and below
+    # the labels
+    layers = [*marks.bands, *layers, *marks.rules]
 
     if show_labels:
         # Light or dark text according to the color of its segment, read from the scale
@@ -203,7 +227,7 @@ def percent_stacked_bar_chart(
             )
         )
 
-    layers += ref_texts
+    layers += marks.texts + marks.notes + marks.series_notes
 
     # Tooltip: percentage of each series and, separately, the absolute total
     tooltip = b.column_tooltip(x, x_title, series, series_order, "Share",
@@ -217,13 +241,23 @@ def percent_stacked_bar_chart(
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 
 
-def _check_ref_lines(ref_lines: Sequence[RefLine | dict] | None) -> None:
-    """ValueError if a line isn't a share: the axis is fixed, so it would fall outside."""
-    for line in ref_lines or []:
-        value = line.get("value") if isinstance(line, dict) else line.value
+def _check_shares(
+    ref_lines: Sequence[RefLine | dict] | None,
+    ref_bands: Sequence[RefBand | dict] | None,
+    notes: Sequence[Note | dict] | None,
+) -> None:
+    """ValueError if a value isn't a share: the axis is fixed, so it would fall outside."""
+    bands = [band for band in as_list(ref_bands, RefBand) if band.axis != "x"]
+    values = [
+        *(("the value of a RefLine", line.value) for line in as_list(ref_lines, RefLine)),
+        *(("the limits of a RefBand", limit) for band in bands
+          for limit in (band.start, band.end) if limit is not None),
+        *(("the y of a Note", note.y) for note in as_list(notes, Note) if not pd.isna(note.y)),
+    ]
+    for what, value in values:
         if isinstance(value, bool) or not isinstance(value, Real) or not 0 <= value <= 1:
-            raise ValueError("percent_stacked_bar_chart: the value of a RefLine must be a "
-                             f"number from 0 to 1 (0.5 = 50%); got {value!r}.")
+            raise ValueError(f"percent_stacked_bar_chart: {what} must be a number from 0 to 1 "
+                             f"(0.5 = 50%); got {value!r}.")
 
 
 def _add_shares(data: pd.DataFrame, x: str, y: str) -> pd.DataFrame:

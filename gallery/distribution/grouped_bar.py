@@ -136,6 +136,24 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "A band over one category and a note on one of its bars (`Note(series=...)`): only in Morris "
+    "was 1932 better than 1931."
+)
+with show_code():
+    st.altair_chart(
+        gph.grouped_bar_chart(
+            by_site, x="site", y="yield", series="year", value_format=",.1f",
+            orientation="horizontal", height=400,
+            ref_bands=[gph.RefBand("Morris", "Morris", axis="x")],
+            notes=[
+                gph.Note("The only site\nthat improved", x="Morris", y=41.5, series="1932",
+                         distance=30),
+            ],
+        )
+    )
+
 st.subheader("Selection")
 st.caption(
     "Click a group to select its month; click the legend to highlight a weather type. "

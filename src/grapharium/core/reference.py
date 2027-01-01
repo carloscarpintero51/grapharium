@@ -146,7 +146,8 @@ def ref_line_layers(
             # The line goes up to its text, so each one is easy to match with its own
             rule = rule.encode(y=alt.value(places[i]["dy"] - _ROW_HEIGHT + 2),
                                y2=alt.value("height"))
-        rules.append(rule)
+        if line.width:  # 0 = only the text (the label of a band, in the bars)
+            rules.append(rule)
         if text:
             texts.append(base.mark_text(
                 color=color, fontSize=_FONT_SIZE, clip=clip,

@@ -9,9 +9,9 @@ less ink than a bar). It is the base of feature_importance_chart.
 
 For several series per category, there are grouped_bar_chart and stacked_bar_chart.
 
-Layers, from bottom to top: bars (or lollipop stems, which carry the value axis),
-lollipop dots, zero line (only with negatives), error bars, reference lines, labels and an
-invisible hover strip, which carries the hover, the click and the tooltip.
+Layers, from bottom to top: bands, bars (or lollipop stems, which carry the value axis),
+lollipop dots, zero line (only with negatives), error bars, reference lines, labels, notes and
+an invisible hover strip, which carries the hover, the click and the tooltip.
 """
 
 from collections.abc import Sequence
@@ -23,7 +23,9 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
+    RefBand,
     RefLine,
     ValueFormat,
     build_tooltip,
@@ -87,6 +89,8 @@ def bar_chart(
     positive_color: str | None = None,
     negative_color: str | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Simple bars: compares one value across categories, e.g. the life expectancy by country
@@ -177,6 +181,14 @@ def bar_chart(
         number). They always go on the value axis (vertical in horizontal charts), whatever
         RefLine.axis is, over the bars and with their text outside the data area.
         RefLine.series is not available: there are no series. See core.RefLine.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields):
+        of values (axis="y", the default: a target range) or of categories (axis="x"), whatever the
+        orientation. A band on a category that isn't in the chart isn't drawn.
+        Their text goes outside the data area. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        category in `x` and the value in `y`, whatever the orientation. A note on a category that
+        isn't in the chart (e.g. left out by `max_bars`) isn't drawn.
+        See core.Note.
     """
     _validate(sort, style, sign_colors, orientation, max_bars, error)
     semantic = (theme.own_color(positive_color, theme.POSITIVE, "positive_color"),
@@ -195,39 +207,49 @@ def bar_chart(
     values = pd.concat([data[y], data[_LO], data[_HI]]).dropna()
     low, high = (float(values.min()), float(values.max())) if len(values) else (0.0, 0.0)
     data[b.YMIN], data[b.YMAX] = min(low, 0.0), max(high, 0.0)
-    scale = None
+    label_px, bar_labels = {}, {}
     if show_labels:
         gap = int(np.sqrt(point_size) / 2) if style == "lollipop" else 0
         shown = data[data[b.SHOW_LABEL]]
-        scale = b.label_scale(
-            orientation,
-            high_px=b.label_px(shown.loc[shown[_POSITIVE], y], value_format, orientation, gap),
-            low_px=b.label_px(shown.loc[~shown[_POSITIVE], y], value_format, orientation, gap),
-        )
+        label_px = {
+            "high_px": b.label_px(shown.loc[shown[_POSITIVE], y], value_format, orientation, gap),
+            "low_px": b.label_px(shown.loc[~shown[_POSITIVE], y], value_format, orientation, gap),
+        }
+        bar_labels = b.bar_labels(shown[x], shown[_LABEL_AT], shown[y], value_format, orientation,
+                                  gap)
+    bar_notes = b.bar_notes(notes, df, x, order, orientation, date_format, (low, high), bar_labels)
+    scale = b.label_scale(orientation, **label_px, notes=bar_notes)
 
     if tooltip_fields:
         extra = [f for f in tooltip_fields if f not in data.columns]
         if extra:
             data = b.merge_tooltip_fields(data, df, x, extra, date_format)
 
-    category = b.category_encoding(x, order, x_title, orientation, band_gap)
     hover, click, _ = b.selections(x, None, selection_name, legend_highlight=False)
     opacity = b.bar_opacity(hover, click, None)
     color = _color(sign_colors, semantic)
-
-    def encode(value, value2: str | None = None) -> dict:
-        return b.bar_encoding(orientation, category=category, value=value, value2=value2)
 
     def value_enc(field: str) -> alt.X | alt.Y:
         return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
                                 show_axis=show_value_axis, show_grid=show_grid)
 
-    ref_rules, ref_texts = b.ref_layers("bar_chart", ref_lines, value_enc, orientation,
-                                        data[y], value_format)
+    marks = b.annotations(
+        "bar_chart", df, x, order,
+        lambda field: b.category_encoding(field, order, x_title, orientation, band_gap, True),
+        value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
+        values=data[y], value_format=value_format, extent=(low, high),
+        date_format=date_format,
+        gap=band_gap,
+    )
+    category = b.category_encoding(x, order, x_title, orientation, band_gap, marks.fix_order)
+
+    def encode(value, value2: str | None = None) -> dict:
+        return b.bar_encoding(orientation, category=category, value=value, value2=value2)
+
     value = value_enc(y)
     base = alt.Chart(data).encode(color=color, opacity=opacity)
 
-    # 1. Bars or lollipop. The first layer carries the value axis.
+    # 1. Bars or lollipop
     if style == "bar":
         # Positive and negative bars in separate layers to round the end away from 0 (mark
         # properties can't depend on datum)
@@ -272,8 +294,9 @@ def bar_chart(
                 .encode(**encode(f"{end}:Q"))
             )
 
-    # 4. Reference lines, over the bars (which would cover them) and below the labels
-    layers += ref_rules
+    # 4. Bands, behind everything, and reference lines, over the bars (which would cover them) and
+    #    below the labels
+    layers = [*marks.bands, *layers, *marks.rules]
 
     # 5. Labels, outside the end (two layers: the position can't depend on datum). In the
     #    lollipop they also move away by the radius of the dot.
@@ -291,10 +314,10 @@ def bar_chart(
                 )
             )
 
-    layers += ref_texts
+    layers += marks.texts + marks.notes
 
-    # 6. Hover strip: the last one, to stay on top and receive the cursor. With reference
-    #    lines it takes the full height in px: they can be beyond the bars.
+    # 6. Hover strip: the last one, to stay on top and receive the cursor. With annotations it takes
+    #    the full height in px: they can be beyond the bars.
     tooltip = [
         alt.Tooltip(f"{x}:N", title=x_title or x),
         alt.Tooltip(f"{y}:Q", title=y_title or y, format=value_format),
@@ -308,7 +331,7 @@ def bar_chart(
         ]
     layers.append(
         b.hover_layer(data, category, build_tooltip(tooltip, tooltip_fields), hover, click,
-                      orientation, full_span=show_labels or bool(ref_rules), gap=band_gap)
+                      orientation, full_span=show_labels or bool(marks), gap=band_gap)
     )
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)

@@ -126,11 +126,18 @@ CASES = {
                     hi=WIDE["B"] + 3),
         actual="A", forecast="B", intervals={"80%": ("lo", "hi")},
         interval_style="lines", auto_scale_y=True)),
+    "forecast_bands_and_notes": (forecast_module, lambda: gph.forecast_chart(
+        WIDE, actual="A", forecast="B", notes=[Note("far", "2030-01-01", 900)],
+        ref_bands=[RefBand(start=1000), RefBand("2020-01-01", "2020-06-01", axis="x")])),
     "dual_axis": (dual_axis_module, lambda: gph.dual_axis_chart(WIDE, y="A", y2="B")),
     "dual_axis_bars": (dual_axis_module, lambda: gph.dual_axis_chart(
         WIDE, y="A", y2="B", y_mark="bar")),
     "dual_axis_ref": (dual_axis_module, lambda: gph.dual_axis_chart(
         WIDE, y="A", y2="B", ref_lines=[RefLine(500, series="B")])),
+    "dual_axis_bands_and_notes": (dual_axis_module, lambda: gph.dual_axis_chart(
+        WIDE, y="A", y2="B", notes=[Note("far", "2030-01-01", 900, series="B")],
+        ref_bands=[RefBand(start=1000), RefBand(300, 400, series="B"),
+                   RefBand("2020-01-01", "2020-06-01", axis="x")])),
     "extremes_line": (extremes_module, lambda: gph.extremes_line_chart(
         SERIES[SERIES.series == "A"], x="date", y="value", max_labels=5)),
     "extremes_line_zero_click": (extremes_module, lambda: gph.extremes_line_chart(
