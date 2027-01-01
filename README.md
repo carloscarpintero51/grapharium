@@ -209,6 +209,8 @@ To try the charts on your own data without writing code, use the
 - [docs/theme.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/theme.md): theme options (light and dark, background, grid style, hover,
   reference line strokes, renderer).
 - [docs/themes.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/themes.md): the themes, with an image of each one, and how to add yours.
+- [docs/roadmap.md](https://github.com/carloscarpintero51/grapharium/blob/main/docs/roadmap.md): planned improvements and ideas, in order of
+  priority.
 
 ## Credits
 
