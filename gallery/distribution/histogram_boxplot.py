@@ -60,6 +60,27 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+typical = cars["Acceleration"].between(12, 18).mean()
+most_common = cars["Acceleration"].between(14, 15, inclusive="left").sum()
+slowest = cars["Acceleration"].between(24, 25, inclusive="left").sum()
+st.caption(
+    f"A band over a range of the variable (`axis=\"x\"`), with {typical:.0%} of the cars, crosses the "
+    "box and the bars. The notes go on the histogram: `x` is an acceleration and `y` a height, here "
+    "the number of cars in the bar."
+)
+with show_code():
+    st.altair_chart(
+        gph.histogram_boxplot_chart(
+            cars, x="Acceleration", bin_width=1, x_title="0-60 mph (s)",
+            ref_bands=[gph.RefBand(12, 18, axis="x", label="From 12 to 18 s")],
+            notes=[
+                gph.Note("Most common", x=14.5, y=most_common),
+                gph.Note("Slowest cars", x=24.5, y=slowest, distance=40),
+            ],
+        )
+    )
+
 st.subheader("Points, labels and the mean")
 st.caption(
     "Horsepower in 20 hp bins with the count on top of each bar. Every car is a dot "

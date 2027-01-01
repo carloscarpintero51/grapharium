@@ -21,9 +21,10 @@ The bins, counts, labels and reference lines are computed with the same function
 histogram_chart (the bars come out identical); the quartiles, as in boxplot_chart (linear
 interpolation, Tukey whiskers).
 
-Layers, from bottom to top. Histogram: bars (tooltip, hover, click and zoom/pan), labels,
-reference lines (they cross both zones) and their texts. Box: whiskers and caps, box (with
-the summary tooltip), median, mean, observations, outliers and Q1 / median / Q3 labels.
+Layers, from bottom to top. Histogram: bands, bars (tooltip, hover, click and zoom/pan), labels,
+reference lines, the texts of the lines and the bands, and the notes. The vertical lines and bands
+cross both zones. Box: whiskers and caps, box (with the summary tooltip), median, mean,
+observations, outliers and Q1 / median / Q3 labels.
 """
 
 from collections.abc import Sequence
@@ -35,9 +36,13 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
+    as_list,
+    band_label_room,
     build_tooltip,
     click_selection,
     escape_field,
@@ -45,7 +50,8 @@ from grapharium.core import (
     format_value,
     grid_kwargs,
     hover_selection,
-    ref_line_layers,
+    note_layers,
+    ref_band_layers,
     scale_selection,
     value_axis,
 )
@@ -130,6 +136,8 @@ def histogram_boxplot_chart(
     show_box_labels: bool = False,
     color: str | None = None,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Histogram with a boxplot above: the shape of the distribution of a numeric variable
@@ -230,6 +238,14 @@ def histogram_boxplot_chart(
         text goes at the top of the histogram zone so it doesn't cover the box. Horizontal
         (axis="y"): at a bar height (fixed, or a statistic of the heights), only in the
         histogram zone. See core.RefLine.
+    ref_bands : shaded ranges behind the bars and the box (list of core.RefBand or dicts with its
+        fields). Vertical (axis="x"): over a range of the variable (a normal range); they cross the
+        box and the bars, and their text goes below the box. Horizontal (axis="y", the default):
+        over a range of heights, only in the histogram zone. Their limits count for the domain of
+        the axis. See core.RefBand.
+    notes : short texts anchored to a point of the histogram (list of core.Note or dicts with its
+        fields), to explain a peak or a tail: `x` is a value of the variable and `y` a height, in
+        the units of `stat` (0.25 with "percent" is 25%). See core.Note.
 
     No `series` (a single variable), no density curve, no gradient palettes and no
     logarithmic scale: for that, use histogram_chart and boxplot_chart separately. The
@@ -256,9 +272,16 @@ def histogram_boxplot_chart(
     x_axis = alt.Axis(**grid_kwargs(False), labelOverlap=True,
                       labelSeparation=_LABEL_SEPARATION,
                       **({"format": x_axis_format} if x_axis_format else {}))
-    # Histogram zone: from the bottom to the box (plus the gap)
-    y_scale = h._y_scale(bars, h._empty_curve(), True, labels is not None)
-    y_scale.range = [alt.ExprRef("height"), box_height + _GAP]
+    # Histogram zone: from the bottom to the box (plus the gap), with room for the notes and the
+    # labels of the bands
+    top = box_height + _GAP
+    ref_lines, ref_bands = as_list(ref_lines, RefLine), as_list(ref_bands, RefBand)
+    notes = as_list(notes, Note)
+    heights = h._heights(ref_lines, ref_bands, notes)
+    y_scale = h._y_scale(bars, h._empty_curve(), True, labels is not None, heights)
+    room, note_rooms = h._note_room(notes, labels, h._tallest(bars, h._empty_curve(), True, heights),
+                                    band_label_room(ref_bands), top)
+    y_scale.range = [alt.ExprRef("height"), top if room is None else room.rangeMax]
     y_axis = value_axis(axis_format, show_value_axis, show_grid)
     # Box zone: -1 bottom, 1 top, in the box_height px at the top
     box_scale = alt.Scale(domain=[-1, 1], range=[box_height, 0])
@@ -312,8 +335,10 @@ def histogram_boxplot_chart(
             .encode(x=x_channel(h._MID), y=y_channel(h._Y1),
                     text=alt.Text(f"{h._TEXT}:N"))
         )
-    rules, texts = _ref_layers(ref_lines, values, x, bars, x_channel, y_channel,
-                               value_format, stat_fmt, clip, box_height + _GAP)
+    axes = {"x_channel": x_channel, "y_channel": y_channel, "x_kind": "Q", "clip": clip}
+    bands, band_texts = ref_band_layers(ref_bands, **axes, top=top)
+    rules, texts = h._ref_layers(ref_lines, values[x], None, bars, axes, value_format, stat_fmt,
+                                 top + band_label_room(ref_bands))
 
     # Box
     whiskers = _whisker_frame(stats)
@@ -358,11 +383,12 @@ def histogram_boxplot_chart(
     if show_box_labels:
         box += _box_label_layers(stats, stat_fmt, x_channel, box_y, clip)
 
-    # Each zone with its own y scale; the x axis is common. The reference rules go with the
-    # histogram (the horizontal ones use its scale) and, as they have no y, the vertical ones
-    # cross the full height, box included.
+    # Each zone with its own y scale; the x axis is common. The reference lines, the bands and the
+    # notes go with the histogram (the horizontal ones use its scale) and, as they have no y, the
+    # vertical lines and bands cross the full height, box included.
     chart = alt.layer(
-        alt.layer(*hist, *rules, *texts),
+        alt.layer(*bands, *hist, *rules, *band_texts, *texts,
+                  *note_layers(notes, **axes, rooms=note_rooms)),
         alt.layer(*box),
     ).resolve_scale(y="independent")
     return finalize(chart, width=width, height=height, title=title)
@@ -533,34 +559,3 @@ def _box_label_layers(stats, fmt, x_channel, box_y, clip) -> list[alt.Chart]:
         .encode(x=x_channel(_VALUE), text=alt.Text(f"{_TEXT}:N"), **box_y(_BY))
         for where, place in places.items()
     ]
-
-
-def _ref_layers(
-    ref_lines: Sequence[RefLine | dict] | None,
-    values: pd.DataFrame,
-    x: str,
-    bars: pd.DataFrame,
-    x_channel,
-    y_channel,
-    value_format: str,
-    x_format: str,
-    clip: bool,
-    text_top: float,
-) -> tuple[list[alt.Chart], list[alt.Chart]]:
-    """
-    Reference lines, as in histogram_chart: the vertical ones compute their statistics on
-    the values of `x` and write their text below the box (`text_top`); the horizontal ones,
-    on the heights of the bars.
-    """
-    lines = [RefLine(**line) if isinstance(line, dict) else line for line in ref_lines or []]
-    vertical = ref_line_layers(
-        [line for line in lines if line.axis == "x"], x_channel=x_channel,
-        y_channel=y_channel, x_kind="Q", values=values[x], x_values=values[x],
-        value_format=value_format, x_format=x_format, clip=clip, text_top=text_top,
-    )
-    horizontal = ref_line_layers(
-        [line for line in lines if line.axis != "x"], x_channel=x_channel,
-        y_channel=y_channel, x_kind="Q", values=bars[h._Y1] - bars[h._Y0],
-        value_format=value_format, x_format=x_format, clip=clip,
-    )
-    return vertical[0] + horizontal[0], vertical[1] + horizontal[1]

@@ -1,11 +1,13 @@
 """Smoke tests for histogram_boxplot_chart."""
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import grapharium as gph
-from grapharium import RefLine
+from grapharium import Note, RefBand, RefLine
 
 RNG = np.random.default_rng(0)
 DF = pd.DataFrame({
@@ -197,3 +199,104 @@ def test_compiles_in_vega_lite():
         **KW,
     ).to_dict()
     vlc.vegalite_to_vega(spec)
+
+
+# ---------- Bands and notes ----------
+
+SIZE = {"width": 400, "height": 300}
+TOP = 72  # box_height=60 + the gap: the top edge of the histogram zone
+
+
+def _svg(**kwargs) -> str:
+    vlc = pytest.importorskip("vl_convert")
+    chart = gph.histogram_boxplot_chart(DF, box_height=60, **KW, **SIZE, **kwargs)
+    return vlc.vegalite_to_svg(chart.to_dict())
+
+
+def _rects(svg: str) -> list[tuple[float, float, float, float]]:
+    """(left, top, right, bottom) of each band of the drawing."""
+    found = re.findall(r'<path d="M([-\d.]+),([-\d.]+)h([-\d.]+)v([-\d.]+)h[^>]*opacity="0.15"', svg)
+    return [(x, y, x + w, y + h) for x, y, w, h in (map(float, rect) for rect in found)]
+
+
+def _texts(svg: str) -> dict[str, tuple[float, float]]:
+    found = re.findall(r'<text[^>]*transform="translate\(([-\d.]+),([-\d.]+)\)[^>]*>([^<]+)<', svg)
+    return {text: (float(x), float(y)) for x, y, text in found}
+
+
+@pytest.mark.parametrize("kwargs", [
+    {}, {"show_labels": True, "stat": "percent"}, {"zoom": True, "pan": True},
+    {"show_points": True, "show_mean": True, "show_box_labels": True, "color": "#123456"},
+    {"ref_lines": [RefLine("mean", axis="x", label="Mean"), RefLine(0.1, label="Low")]},
+])
+def test_bands_and_notes_compile(kwargs):
+    svg = _svg(ref_bands=[RefBand(10, 14, axis="x", label="Range"), {"start": 0.1, "end": 0.2}],
+               notes=[Note("Peak", 12, 0.2), {"text": "Tail", "x": 27, "y": 0, "distance": 30}],
+               **kwargs)
+    assert len(_rects(svg)) == 2 and {"Range", "Peak", "Tail"} <= set(_texts(svg))
+
+
+def test_annotations_go_with_the_histogram():
+    """The bands, below the bars and the box; the notes, over the bars."""
+    spec = gph.histogram_boxplot_chart(
+        DF, ref_bands=[RefBand(10, 14, axis="x", label="Range")], ref_lines=[RefLine(5)],
+        notes=[Note("n", 12, 10)], **KW).to_dict()
+    hist, box = _groups(spec)
+    assert [layer["mark"]["type"] for layer in hist] == ["rect", "bar", "rule", "text", "point",
+                                                         "text"]
+    assert len(box) == len(_groups(gph.histogram_boxplot_chart(DF, **KW).to_dict())[1])
+
+
+def test_vertical_band_crosses_the_box_and_horizontal_one_does_not():
+    vertical, = _rects(_svg(ref_bands=[RefBand(10, 14, axis="x")]))
+    assert (vertical[1], vertical[3]) == (0, 300)
+    above, = _rects(_svg(ref_bands=[RefBand(5)]))  # without an end: up to the histogram zone
+    assert above[1] == TOP and above[3] < 300 and (above[0], above[2]) == (0, 400)
+    below, = _rects(_svg(ref_bands=[RefBand(None, 5)]))
+    assert below[1] > TOP and below[3] == 300
+
+
+def test_texts_of_the_bands_start_below_the_box():
+    at = _texts(_svg(ref_bands=[RefBand(10, 14, axis="x", label="Range"),
+                                RefBand(5, label="Many")],
+                     ref_lines=[RefLine(12, axis="x", label="Line")]))
+    assert TOP < at["Range"][1] < at["Line"][1] - 10
+    assert TOP < at["Many"][1] < TOP + 20
+
+
+@pytest.mark.parametrize("height", [200, 300, 600])
+def test_notes_do_not_reach_the_box(height):
+    """Not even the one on the tallest bar, with the label of a band above and two lines."""
+    vlc = pytest.importorskip("vl_convert")
+    bars = _data(spec := gph.histogram_boxplot_chart(DF, **KW).to_dict(), _groups(spec)[0][0])
+    tallest = bars.loc[bars["_gph_y1"].idxmax()]
+    chart = gph.histogram_boxplot_chart(
+        DF, box_height=60, width=400, height=height, **KW,
+        ref_bands=[RefBand(10, 14, axis="x", label="Range")],
+        notes=[Note("Peak", tallest["bin_start"], tallest["_gph_y1"])])
+    at = _texts(vlc.vegalite_to_svg(chart.to_dict()))
+    assert TOP < at["Range"][1] <= at["Peak"][1] - 12
+
+
+def test_domain_includes_what_is_above_the_bars_with_labels():
+    for kwargs in ({"ref_bands": [RefBand(90, 120)]}, {"notes": [Note("n", 12, 120)]},
+                   {"ref_lines": [RefLine(120)]}):
+        spec = gph.histogram_boxplot_chart(DF, show_labels=True, **KW, **kwargs).to_dict()
+        bars = next(layer for layer in _groups(spec)[0] if layer["mark"]["type"] == "bar")
+        assert bars["encoding"]["y"]["scale"]["domain"][1] >= 120
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ref_bands": [RefBand(1, 2, series="a")]}, {"notes": [Note("n", 12, 5, series="a")]},
+    {"ref_bands": [RefBand()]}, {"notes": [Note("n", 12, "high")]},
+])
+def test_annotation_errors(kwargs):
+    with pytest.raises(ValueError, match="RefBand|Note"):
+        gph.histogram_boxplot_chart(DF, **KW, **kwargs)
+
+
+def test_annotations_with_empty_data():
+    vlc = pytest.importorskip("vl_convert")
+    chart = gph.histogram_boxplot_chart(DF.iloc[:0], show_labels=True, **KW, notes=[Note("n", 2, 7)],
+                                        ref_bands=[RefBand(6, 8, label="Range")])
+    vlc.vegalite_to_vega(chart.to_dict())
