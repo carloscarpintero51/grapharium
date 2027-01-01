@@ -2,9 +2,10 @@
 Altair colors and theme shared by every chart.
 
 The colors come from the active theme: the files of grapharium/themes/, one per theme, light by
-default. The constants of this module (CATEGORICAL, NEUTRAL, GRID...) hold the values in use:
-the charts read them from here when they are built and set_theme() changes them. The light and
-dark themes are a copy of gallery/.streamlit/config.toml (the gallery's Streamlit theme).
+default, or a JSON file of the user. The constants of this module (CATEGORICAL, NEUTRAL,
+GRID...) hold the values in use: the charts read them from here when they are built and
+set_theme() changes them. The light and dark themes are a copy of
+gallery/.streamlit/config.toml (the gallery's Streamlit theme).
 
 - In Streamlit: without set_theme(), the charts don't carry the package theme and
   st.altair_chart (theme="streamlit" by default) gives them the app's palettes
@@ -32,6 +33,7 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
+from os import PathLike
 from typing import Any, Literal, get_args
 
 import altair as alt
@@ -619,7 +621,7 @@ class _ThemeContext:
     """What set_theme returns: used in a `with`, on exit it goes back to what there was before
     the call (theme, set_palette changes, background and Altair theme)."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str | PathLike[str]) -> None:
         self._name = name
         self._variables = {name: globals()[name] for name in _THEME_VARIABLES}
         self._palettes = [(palette, list(palette))
@@ -643,21 +645,25 @@ class _ThemeContext:
         """Nothing: set_theme as the last line of a cell shows no output."""
 
 
-def set_theme(name: str = DEFAULT_THEME, *,
+def set_theme(name: str | PathLike[str] = DEFAULT_THEME, *,
               background: str | None = "theme") -> _ThemeContext:
     """
-    Applies a theme of the package (palettes, semantic colors, grid, background, text and font)
-    in notebooks and in the exported images. In a notebook, call it once at the top.
+    Applies a theme (palettes, semantic colors, grid, background, text and font) in notebooks
+    and in the exported images. In a notebook, call it once at the top.
 
         gph.set_theme()                 # the default one, "light"
         gph.set_theme("dark")           # another one, from now on
         gph.set_theme("dark", background=None)  # transparent: the notebook's background
+        gph.set_theme("brand.json")     # a theme of your own, in a file
 
         with gph.set_theme("dark"):     # only inside the block
             gph.save_image(gph.bar_chart(df), "sales.png")
 
     name : "light" (default), "dark", "nord", "solarized_light", "colorblind"... (all of them:
-        available_themes()).
+        available_themes()). Or the path of a JSON file with a theme of your own: a Path, or a
+        text ending in ".json". Its keys are those of a theme ("background", "grid",
+        "categorical", "font"...), and what it doesn't set comes from its "base", the name of a
+        theme of the package ("light" by default). The file is read on each call.
     background : CSS background color of the charts ("white", "#f7f7f7"...). "theme" (default)
         = that of the theme (white in the light one), so they read the same with the notebook
         in light or dark mode. None = transparent (takes the notebook's background). The

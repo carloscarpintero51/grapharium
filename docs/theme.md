@@ -46,6 +46,7 @@ gph.set_theme()                  # the default one, "light"
 gph.set_theme("dark")            # another one, from now on
 gph.set_theme("dark", background=None)   # dark theme, transparent background
 gph.available_themes()           # the names of all of them
+gph.set_theme("brand.json")      # a theme of your own (below)
 
 with gph.set_theme("dark"):      # only inside the block
     gph.save_image(gph.bar_chart(df), "sales.png")
@@ -71,10 +72,43 @@ with gph.set_theme("dark"):      # only inside the block
   it is called, the charts take that theme and stop following the app (and it applies to every
   session, like the rest of the global options).
 
-Each theme is a file of `src/grapharium/themes/` with a `THEME`; the name of the file is the
+### A theme of your own
+
+A JSON file with the colors of a brand or a project, without touching the package:
+
+```json
+{
+  "base": "dark",
+  "background": "#1B211C",
+  "grid": "#364038",
+  "categorical": ["#8FBF7F", "#D9A05B", "#7FB5B5", "#C98B9B"],
+  "sequential": ["#2A332C", "#4B6248", "#6D9163", "#8FBF7F"],
+  "font": "Georgia, serif"
+}
+```
+
+```python
+gph.set_theme("brand.json")      # a text ending in .json, or a Path
+```
+
+- Its keys are the fields of the table below, all of them optional: what isn't there comes from
+  `base`, the name of a theme of the package (`"light"` by default). Colors are `"#RRGGBB"`.
+- A relative path starts at the folder where Python runs (in Jupyter, that of the notebook).
+- A misspelled key or an invalid color raises a `ValueError` that names the file, and the theme
+  in use doesn't change.
+- The file is read on each call: after editing it, call `set_theme` again.
+- If `background` changes, choose a `base` of the same kind (light or dark) or set the palettes
+  too: the sequential one starts close to the background, and the diverging one has its center
+  there. The contrast isn't checked; the limits for the themes of the package are a good guide
+  ([themes.md](themes.md#3-what-the-tests-check)).
+- It isn't in `available_themes()`, which only lists the themes of the package.
+
+### What a theme can set
+
+Each theme of the package is a file of `src/grapharium/themes/` with a `THEME`; the name of the file is the
 name of the theme. What it can set (`Theme`, in `themes/_base.py`):
 
-| Field | Default | What it is |
+| Field | Default (themes of the package) | What it is |
 |---|---|---|
 | `background`, `grid` | required | background of the charts and grid lines |
 | `categorical`, `sequential`, `diverging` | required | palettes ([colors.md](colors.md)) |

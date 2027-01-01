@@ -1,7 +1,9 @@
 # Themes: gallery and how to add one
 
 The themes that come with the package, and the steps to propose a new one in a pull request.
-How to use them (`gph.set_theme`) is in [theme.md](theme.md#3-themes).
+How to use them (`gph.set_theme`) is in [theme.md](theme.md#3-themes). For a theme only for you
+or your company there is no need to add it here: it can be a
+[JSON file](theme.md#a-theme-of-your-own).
 
 ## 1. The themes
 
@@ -92,7 +94,7 @@ If a color of a known palette doesn't pass, adjust it and say so in the docstrin
 ## 4. What is accepted
 
 - It **looks clearly different** from the themes above and is useful for more than one project.
-  The brand colors of a company fit better in `gph.set_palette`.
+  The brand colors of a company fit better in a [JSON file](theme.md#a-theme-of-your-own).
 - Its palette is yours or has a **license compatible with MIT**, with the source in the docstring.
 - Neighboring categorical colors are **easy to tell apart**, also in thin lines.
 

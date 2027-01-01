@@ -65,6 +65,8 @@ gph.line_chart(df, x="month", y="sales")
 gph.set_theme("dark")  # set_theme("dark", background=None): transparent in notebooks
 with gph.set_theme("light"):  # only inside the block
     gph.save_image(gph.line_chart(df, x="month", y="sales"), "sales.png")
+# A theme of your own, in a JSON file (docs/theme.md)
+gph.set_theme("brand.json")
 
 # Grid style of the value axis (for all the charts that follow):
 # "solid" (default), "dashed" or "dotted". The default is in core/theme.py (GRID_STYLE).
