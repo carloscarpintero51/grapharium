@@ -152,6 +152,23 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines")
+st.caption(
+    "The monthly mean and a fixed value (`ref_lines`): which months were rainier than usual. "
+    "The lines go on the value axis in both orientations."
+)
+with show_code():
+    st.altair_chart(
+        gph.bar_chart(
+            rain, x="month", y="precipitation", date_format="%b", orientation="vertical",
+            value_format=".0f", y_title="Rain (mm)",
+            ref_lines=[
+                gph.RefLine("mean", label="Mean", show_value=True),
+                gph.RefLine(200, label="Very wet", color="#E0262F", dash="solid"),
+            ],
+        )
+    )
+
 st.subheader("Selection")
 st.caption("Click a bar to select its country (shift+click for several).")
 with show_code():

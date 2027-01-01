@@ -118,6 +118,17 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines")
+st.caption("The mean of the totals: which varieties yield more than the average one.")
+with show_code():
+    st.altair_chart(
+        gph.stacked_bar_chart(
+            by_variety, x="variety", y="yield", series="site", value_format=",.0f",
+            orientation="horizontal", height=450,
+            ref_lines=[gph.RefLine("mean", label="Mean", show_value=True)],
+        )
+    )
+
 st.subheader("Selection")
 st.caption(
     "Click a bar to select its month; click the legend to highlight a weather type. "

@@ -31,6 +31,8 @@ _TEXT = "_gph_ref_text"
 
 _FONT_SIZE = 11
 _ROW_HEIGHT = 14  # height of a row of text (px), to stagger the labels of the vertical lines
+_CHAR_PX = 6.5  # average width of a character, to estimate the room of a text outside
+_TEXT_GAP = 4  # px between a line and its text
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,7 @@ def ref_line_layers(
     x_values: pd.Series | None = None,
     x_format: str | None = None,
     text_top: float = 0,
+    text_outside: bool = False,
 ) -> tuple[list[alt.Chart], list[alt.Chart]]:
     """
     Layers of the reference lines: (rules, texts). They are separate so that the chart can put
@@ -113,33 +116,85 @@ def ref_line_layers(
     text_top : distance (px) from the top edge of the data area at which the text of vertical
         lines starts. 0 = at the very top; more, when something else takes up the top part
         (e.g. the box of histogram_boxplot).
+    text_outside : writes the texts outside the data area (to the right of horizontal lines,
+        above vertical ones), for charts whose marks would cover them (bars). Vega makes room
+        for them, except in the legend of that side: see ref_text_room. With `clip` they stay
+        inside, or they would be cut.
 
     A statistic without data (e.g. an empty DataFrame) draws nothing.
     """
     rules, texts = [], []
-    stacked = 0  # texts of vertical lines already written (each one moves down a row)
+    outside = text_outside and not clip
+    drawn = []  # (line, position, text)
     for line in lines or []:
         line = RefLine(**line) if isinstance(line, dict) else line
         value = _resolve(line, x_kind, values, groups, x_values)
-        if value is None:
-            continue
-        text = _text(line, value, x_kind, value_format, date_format, x_format)
+        if value is not None:
+            text = _text(line, value, x_kind, value_format, date_format, x_format)
+            drawn.append((line, value, text))
+    places = _outside_places(drawn) if outside else {}
+    stacked = 0  # texts of vertical lines already written (each one moves down a row)
+    for i, (line, value, text) in enumerate(drawn):
         color = line.color or (series_colors or {}).get(line.series) or theme.NEUTRAL
         dash = _dash(line.dash)
 
         data = pd.DataFrame({_VALUE: [value], _TEXT: [text]})
         encoding = {"x": x_channel(_VALUE)} if line.axis == "x" else {"y": y_channel(_VALUE)}
         base = alt.Chart(data).encode(**encoding)
-        rules.append(base.mark_rule(
-            color=color, strokeDash=dash, strokeWidth=line.width, clip=clip,
-        ))
+        rule = base.mark_rule(color=color, strokeDash=dash, strokeWidth=line.width, clip=clip)
+        if i in places and line.axis == "x":
+            # The line goes up to its text, so each one is easy to match with its own
+            rule = rule.encode(y=alt.value(places[i]["dy"] - _ROW_HEIGHT + 2),
+                               y2=alt.value("height"))
+        rules.append(rule)
         if text:
             texts.append(base.mark_text(
                 color=color, fontSize=_FONT_SIZE, clip=clip,
-                **_text_position(line.axis, stacked, text_top),
+                **(places.get(i) or _text_position(line.axis, stacked, text_top)),
             ).encode(text=alt.Text(f"{_TEXT}:N")))
             stacked += line.axis == "x"
     return rules, texts
+
+
+def ref_text_room(texts: Sequence[alt.Chart], axis: Literal["x", "y"]) -> float:
+    """
+    Room (px) taken outside the data area by the texts of ref_line_layers with text_outside:
+    above it for vertical lines (axis="x") and to its right for horizontal ones ("y"). Vega
+    doesn't count them when placing the legend of that side, so its offset has to. 0 = no texts.
+    """
+    if not texts:
+        return 0
+    if axis == "x":
+        return len(texts) * _ROW_HEIGHT
+    return _TEXT_GAP + _CHAR_PX * max(len(text.data[_TEXT].iloc[0]) for text in texts)
+
+
+def _outside_places(drawn: list[tuple[RefLine, Any, str]]) -> dict[int, dict]:
+    """
+    Position of each text outside the data area (index in `drawn` -> mark properties), without
+    overlaps between lines that are close.
+
+    Vertical lines: above the data area, to the right of the line, one row each. The line
+    farthest to the right takes the lowest row: that way no line crosses the text of another.
+    Horizontal lines: past the right end, centered on the line; if the one above is closer than a
+    row, it moves down. It is an expression on Vega's scale because the px between two values
+    aren't known until the chart is drawn. Combining charts with | or & renames the scale: then
+    each text stays at its line.
+    """
+    places = {}
+    texts = [(value, i) for i, (line, value, text) in enumerate(drawn) if text]
+    vertical = sorted((t for t in texts if drawn[t[1]][0].axis == "x"), reverse=True)
+    for row, (_, i) in enumerate(vertical):
+        places[i] = {"y": 0, "align": "left", "baseline": "bottom", "dx": _TEXT_GAP,
+                     "dy": -2 - row * _ROW_HEIGHT}
+    above = None  # expression with the height (px) of the previous text
+    for value, i in sorted((t for t in texts if drawn[t[1]][0].axis == "y"), reverse=True):
+        own = f"scale('y', {value!r})"
+        height = own if above is None else f"max({own}, {above} + {_ROW_HEIGHT})"
+        places[i] = {"x": "width", "align": "left", "baseline": "middle", "dx": _TEXT_GAP,
+                     "dy": 0 if above is None else alt.expr(f"isValid({own}) ? {height} - {own} : 0")}
+        above = height
+    return places
 
 
 def _resolve(

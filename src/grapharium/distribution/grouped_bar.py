@@ -1,5 +1,7 @@
 """Grouped bars: one group per category, with one bar per series side by side."""
 
+from collections.abc import Sequence
+
 import altair as alt
 import pandas as pd
 
@@ -7,6 +9,7 @@ from grapharium.core import (
     ChartWidth,
     Orientation,
     Palette,
+    RefLine,
     ValueFormat,
     add_params,
     finalize,
@@ -55,6 +58,7 @@ def grouped_bar_chart(
     orientation: Orientation = "vertical",
     palette: Palette | None = None,
     reverse_palette: bool = False,
+    ref_lines: Sequence[RefLine | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Grouped bars: one group per value of `x`, with one bar per series.
@@ -138,6 +142,12 @@ def grouped_bar_chart(
         missing ones, in gray).
     reverse_palette : reverses the order of the colors (of the custom palette or the
         theme's).
+    ref_lines : reference lines on the value axis (list of core.RefLine or dicts with its
+        fields): a fixed value (a target) or a statistic ("mean", "median", "min", "max") of
+        all the bars or of one series (RefLine.series, which takes its color). They always go
+        on the value axis (vertical in horizontal charts), whatever RefLine.axis is, over the
+        bars and with their text outside the data area. legend_zoom doesn't filter them (they
+        keep their value within the axis). See core.RefLine.
     """
     check_legend_position("grouped_bar_chart", legend_position)
     b.check_radius("grouped_bar_chart", corner_radius)
@@ -185,11 +195,17 @@ def grouped_bar_chart(
     # The offset (xOffset / yOffset) spreads the bars of each group within its band
     offset = dict(offset=b.SERIES, offset_order=series_order,
                   offset_padding=bar_gap) if series else {}
-    encoding = b.bar_encoding(
-        orientation, category=category,
-        value=b.value_encoding(y, y_title, axis_format, orientation, scale=scale,
-                               show_axis=show_value_axis, show_grid=show_grid), **offset,
+
+    def value_enc(field: str) -> alt.X | alt.Y:
+        return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
+                                show_axis=show_value_axis, show_grid=show_grid)
+
+    ref_rules, ref_texts = b.ref_layers(
+        "grouped_bar_chart", ref_lines, value_enc, orientation, data[y], value_format,
+        groups=data[b.SERIES] if series else None,
+        series_colors=b.series_colors(series_order),
     )
+    encoding = b.bar_encoding(orientation, category=category, value=value_enc(y), **offset)
     # With legend_zoom the legend doesn't dim: it hides
     encoding["opacity"] = b.bar_opacity(hover, click, None if legend_zoom else legend)
     if series or palette is not None:
@@ -197,7 +213,9 @@ def grouped_bar_chart(
         encoding["color"] = b.color_encoding(series_order, legend=bool(series) and show_legend,
                                              fixed_domain=legend_zoom,
                                              palette=palette_kwargs,
-                                             legend_position=legend_position)
+                                             legend_position=legend_position,
+                                             legend_offset=b.ref_legend_offset(
+                                                 ref_texts, orientation, legend_position))
 
     # Positive and negative bars in separate layers to round the end away from 0
     # (cornerRadiusEnd always rounds the same side, also in the negative ones).
@@ -213,7 +231,8 @@ def grouped_bar_chart(
     negative = base.transform_filter(~alt.datum[_POSITIVE]).mark_bar(
         **b.end_corners(orientation, positive=False, radius=corner_radius), **size,
     )
-    layers = [add_params(positive, legend), negative]
+    # The reference lines, over the bars (which would cover them) and below the labels
+    layers = [add_params(positive, legend), negative, *ref_rules]
 
     if show_labels:
         text = b.bar_encoding(orientation, category=category, value=f"{y}:Q", **offset)
@@ -229,10 +248,14 @@ def grouped_bar_chart(
             ),
         ]
 
+    layers += ref_texts
+
     tooltip = b.column_tooltip(x, x_title, series, series_order, y_title or y,
                                value_format, show_total, tooltip_fields)
+    # With reference lines the strip takes the full height in px: they can be beyond the bars
     layers.append(b.hover_layer(columns, category, tooltip, hover, click, orientation,
-                                full_span=legend_zoom or show_labels, gap=category_gap))
+                                full_span=legend_zoom or show_labels or bool(ref_rules),
+                                gap=category_gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 

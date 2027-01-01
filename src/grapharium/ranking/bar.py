@@ -10,10 +10,11 @@ less ink than a bar). It is the base of feature_importance_chart.
 For several series per category, there are grouped_bar_chart and stacked_bar_chart.
 
 Layers, from bottom to top: bars (or lollipop stems, which carry the value axis),
-lollipop dots, zero line (only with negatives), error bars, labels and an invisible hover
-strip, which carries the hover, the click and the tooltip.
+lollipop dots, zero line (only with negatives), error bars, reference lines, labels and an
+invisible hover strip, which carries the hover, the click and the tooltip.
 """
 
+from collections.abc import Sequence
 from typing import Literal
 
 import altair as alt
@@ -23,6 +24,7 @@ import pandas as pd
 from grapharium.core import (
     ChartWidth,
     Orientation,
+    RefLine,
     ValueFormat,
     build_tooltip,
     finalize,
@@ -84,6 +86,7 @@ def bar_chart(
     orientation: Orientation = "horizontal",
     positive_color: str | None = None,
     negative_color: str | None = None,
+    ref_lines: Sequence[RefLine | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Simple bars: compares one value across categories, e.g. the life expectancy by country
@@ -168,6 +171,12 @@ def bar_chart(
         None = the theme's green. It looks the same in light and dark modes: a mid tone
         works best. Without "semantic" it has no effect.
     negative_color : same for the negatives. None = the theme's red.
+    ref_lines : reference lines on the value axis (list of core.RefLine or dicts with its
+        fields): a fixed value (a target) or a statistic ("mean", "median", "min", "max") of
+        the bars shown (with `max_bars`, only those: for the mean of all of them, pass the
+        number). They always go on the value axis (vertical in horizontal charts), whatever
+        RefLine.axis is, over the bars and with their text outside the data area.
+        RefLine.series is not available: there are no series. See core.RefLine.
     """
     _validate(sort, style, sign_colors, orientation, max_bars, error)
     semantic = (theme.own_color(positive_color, theme.POSITIVE, "positive_color"),
@@ -209,8 +218,13 @@ def bar_chart(
     def encode(value, value2: str | None = None) -> dict:
         return b.bar_encoding(orientation, category=category, value=value, value2=value2)
 
-    value = b.value_encoding(y, y_title, axis_format, orientation, scale=scale,
-                             show_axis=show_value_axis, show_grid=show_grid)
+    def value_enc(field: str) -> alt.X | alt.Y:
+        return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
+                                show_axis=show_value_axis, show_grid=show_grid)
+
+    ref_rules, ref_texts = b.ref_layers("bar_chart", ref_lines, value_enc, orientation,
+                                        data[y], value_format)
+    value = value_enc(y)
     base = alt.Chart(data).encode(color=color, opacity=opacity)
 
     # 1. Bars or lollipop. The first layer carries the value axis.
@@ -258,7 +272,10 @@ def bar_chart(
                 .encode(**encode(f"{end}:Q"))
             )
 
-    # 4. Labels, outside the end (two layers: the position can't depend on datum). In the
+    # 4. Reference lines, over the bars (which would cover them) and below the labels
+    layers += ref_rules
+
+    # 5. Labels, outside the end (two layers: the position can't depend on datum). In the
     #    lollipop they also move away by the radius of the dot.
     if show_labels:
         labels = alt.Chart(data).transform_filter(alt.datum[b.SHOW_LABEL]).encode(
@@ -274,7 +291,10 @@ def bar_chart(
                 )
             )
 
-    # 5. Hover strip: the last one, to stay on top and receive the cursor
+    layers += ref_texts
+
+    # 6. Hover strip: the last one, to stay on top and receive the cursor. With reference
+    #    lines it takes the full height in px: they can be beyond the bars.
     tooltip = [
         alt.Tooltip(f"{x}:N", title=x_title or x),
         alt.Tooltip(f"{y}:Q", title=y_title or y, format=value_format),
@@ -288,7 +308,7 @@ def bar_chart(
         ]
     layers.append(
         b.hover_layer(data, category, build_tooltip(tooltip, tooltip_fields), hover, click,
-                      orientation, full_span=show_labels, gap=band_gap)
+                      orientation, full_span=show_labels or bool(ref_rules), gap=band_gap)
     )
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)

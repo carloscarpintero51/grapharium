@@ -110,6 +110,16 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines")
+st.caption("A line at 50% (`RefLine(0.5)`), to see where the first origin passes half of the models.")
+with show_code():
+    st.altair_chart(
+        gph.percent_stacked_bar_chart(
+            cars, x="Cylinders", y="size", series="Origin", value_format=",.0f",
+            ref_lines=[gph.RefLine(0.5, label="Half")],
+        )
+    )
+
 st.subheader("Selection")
 st.caption(
     "Click a bar to select its month; click the legend to highlight a weather type. "

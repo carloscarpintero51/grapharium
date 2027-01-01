@@ -153,6 +153,23 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines")
+st.caption(
+    "The mean of all the cars and a target: most models from the USA are below that mean, and "
+    "most from Europe and Japan above it."
+)
+with show_code():
+    st.altair_chart(
+        gph.boxplot_chart(
+            cars, x="Origin", y="Miles_per_Gallon", y_title="Miles per gallon",
+            value_format=",.1f",
+            ref_lines=[
+                gph.RefLine("mean", label="Mean", show_value=True),
+                gph.RefLine(35, label="Target", color="#00A972", dash="solid"),
+            ],
+        )
+    )
+
 st.subheader("Selection")
 st.caption("Click a box to select its category; the others fade.")
 with show_code():
