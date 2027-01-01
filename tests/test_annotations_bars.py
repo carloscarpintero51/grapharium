@@ -1,4 +1,5 @@
-"""Bands (core.RefBand) and notes (core.Note) in the bar charts."""
+"""Bands (core.RefBand) and notes (core.Note) in the charts with a category axis: bars, boxplot and
+dumbbell."""
 
 import re
 
@@ -29,8 +30,13 @@ CHARTS = {
     "stacked_bar": lambda **kw: gph.stacked_bar_chart(DF, series="kind", **KW, **kw),
     "percent_stacked_bar": lambda **kw: gph.percent_stacked_bar_chart(DF, series="kind",
                                                                       **KW, **kw),
+    "boxplot": lambda **kw: gph.boxplot_chart(DF, series="kind", **KW, **kw),
+    "dumbbell": lambda **kw: gph.dumbbell_chart(DF, series="kind", **KW, **kw),
 }
-SERIES = ["grouped_bar", "stacked_bar", "percent_stacked_bar"]
+SERIES = ["grouped_bar", "stacked_bar", "percent_stacked_bar", "boxplot", "dumbbell"]
+# Ten values per category, from 10 to 50, and a far one (an outlier) in "a"
+SAMPLE = pd.DataFrame({"category": [c for c in ORDER for _ in range(10)] + ["a"],
+                       "value": [*range(10, 51, 4)][:10] * 4 + [150.0]})
 
 
 def _range(name: str) -> tuple[float, float]:
@@ -88,9 +94,11 @@ def test_order_of_the_layers(name):
     spec = CHARTS[name](ref_bands=[gph.RefBand(low, high, label="Range")],
                         ref_lines=[gph.RefLine(low)], notes=[gph.Note("n", "a", low)]).to_dict()
     marks = [layer["mark"]["type"] for layer in spec["layer"]]
-    assert marks[0] == "rect" and marks[-1] == "bar"  # the hover strip, on top
-    assert marks[-2] == "text" and marks.count("text") == 2
-    assert spec["layer"][-1]["mark"]["opacity"] == 0
+    assert marks[0] == "rect" and marks.count("text") == 2
+    if name != "boxplot":
+        assert marks.pop() == "bar"  # the hover strip, on top
+        assert spec["layer"][-1]["mark"]["opacity"] == 0
+    assert marks[-1] == "text"
 
 
 @pytest.mark.parametrize("name", CHARTS)
@@ -266,7 +274,8 @@ def test_bars_left_out_by_max_bars():
     assert not _layers(chart, "text", "_gph_note_x")
 
 
-@pytest.mark.parametrize("name", ["bar", "grouped_bar", "stacked_bar", "percent_stacked_bar"])
+@pytest.mark.parametrize("name", ["bar", "grouped_bar", "stacked_bar", "percent_stacked_bar",
+                                  "boxplot"])
 def test_dates_are_found_as_dates_or_as_text(name):
     df = pd.DataFrame({"category": pd.date_range("2026-01-01", periods=3, freq="MS"),
                        "value": [1.0, 2.0, 3.0]})
@@ -310,7 +319,8 @@ def test_empty_data(name):
     low, high = _range(name)
     names = {"lollipop": "bar", "grouped_bar_single": "grouped_bar"}
     fn = getattr(gph, f"{names.get(name, name)}_chart")
-    chart = fn(DF.iloc[:0], ref_bands=[gph.RefBand(low, high, label="Range")],
+    series = {"series": "kind"} if name == "dumbbell" else {}  # its series is not optional
+    chart = fn(DF.iloc[:0], **series, ref_bands=[gph.RefBand(low, high, label="Range")],
                notes=[gph.Note("n", "a", low)])
     assert len(_layers(chart, "rect", "_gph_band_start")) == 1
     vlc.vegalite_to_vega(chart.to_dict())
@@ -321,3 +331,157 @@ def test_input_is_not_modified():
     gph.grouped_bar_chart(df, series="kind", ref_bands=[band], notes=[note])
     pd.testing.assert_frame_equal(df, DF)
     assert band == {"start": 20, "end": 40} and note == {"text": "n", "x": "a", "y": 30}
+
+
+# ---------- Boxplot ----------
+
+def _note_texts(chart) -> list[dict]:
+    return [layer["mark"] for layer in _layers(chart, "text", "_gph_note_x")]
+
+
+@pytest.mark.parametrize(("orientation", "expected"), [
+    ("vertical", [("dy", -10), ("dy", 10), ("dx", 10)]),
+    ("horizontal", [("dx", 10), ("dx", -10), ("dy", -10)]),
+])
+def test_boxplot_note_goes_away_from_its_box(orientation, expected):
+    """Beyond the whiskers, away from the box; within them, to its side."""
+    chart = gph.boxplot_chart(SAMPLE, orientation=orientation, **KW, notes=[
+        gph.Note("outlier", "a", 150), gph.Note("end", "d", 10), gph.Note("inside", "b", 40)])
+    for mark, (key, px) in zip(_note_texts(chart), expected):
+        assert mark[key] == px
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+def test_boxplot_notes_fit_in_the_data_area(orientation):
+    chart = gph.boxplot_chart(SAMPLE, orientation=orientation, **KW, notes=[
+        gph.Note("The farthest one", "a", 150), gph.Note("The lowest one", "d", 10)])
+    at = _texts(chart)
+    if orientation == "vertical":
+        assert at["The farthest one"][1] >= 10 and at["The lowest one"][1] <= 300
+    else:
+        assert at["The farthest one"][0] + 6 * 16 <= 400 and at["The lowest one"][0] - 6 * 14 >= 0
+
+
+def test_boxplot_axis_still_fits_the_data():
+    far = SAMPLE.assign(value=SAMPLE["value"] + 1000)
+    chart = gph.boxplot_chart(far, **KW, ref_bands=[gph.RefBand(None, 1020, label="Low")],
+                              notes=[gph.Note("n", "a", 1150)])
+    numbers = [float(text.replace(",", "")) for text in _texts(chart)
+               if re.fullmatch(r"[\d,]+", text)]
+    assert min(numbers) >= 1000
+
+
+def test_boxplot_note_goes_on_the_box_of_its_series():
+    notes = [gph.Note("x", "a", 30, series="x"), gph.Note("y", "a", 40, series="y"),
+             gph.Note("all", "a", 60)]
+    for orientation, along in (("vertical", 0), ("horizontal", 1)):
+        at = _texts(CHARTS["boxplot"](orientation=orientation, notes=notes))
+        assert at["x"][along] < at["all"][along] < at["y"][along]
+
+
+def test_boxplot_note_reads_its_place_from_the_scale():
+    """The direction of yOffset isn't the same in every version of Vega-Lite."""
+    chart = CHARTS["boxplot"](orientation="horizontal", notes=[gph.Note("n", "a", 30, series="x")])
+    assert _note_texts(chart)[0]["yOffset"] == {
+        "expr": "(scale('yOffset', -0.5) - bandwidth('y') / 2)"}
+
+
+def test_boxplot_note_follows_the_box_with_the_points_beside():
+    def at(**kwargs):
+        return _texts(gph.boxplot_chart(SAMPLE, show_points=True, notes=[gph.Note("n", "a", 150)],
+                                        **KW, **kwargs))["n"][0]
+
+    assert at(points_position="beside") < at(points_position="over") - 10
+
+
+def test_boxplot_series_are_gray_with_a_continuous_scale():
+    chart = CHARTS["boxplot"](color_scheme="sequential", notes=[gph.Note("n", "a", 30, series="x")],
+                              ref_bands=[gph.RefBand(20, 40, series="y")])
+    assert _note_texts(chart)[0]["color"] == theme.NEUTRAL
+    assert _layers(chart, "rect", "_gph_band_start")[0]["mark"]["color"] == theme.NEUTRAL
+
+
+def test_boxplot_legend_zoom_hides_the_notes_of_a_series():
+    chart = CHARTS["boxplot"](legend_zoom=True, notes=[gph.Note("n", "a", 30, series="x"),
+                                                       gph.Note("n", "a", 30)])
+    assert ["transform" in layer for layer in _layers(chart, "text", "_gph_note_x")] == [False,
+                                                                                         True]
+    vlc.vegalite_to_vega(chart.to_dict())
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("name", ["boxplot", "dumbbell"])
+def test_zoom_clips_and_keeps_the_texts_inside(name, orientation):
+    chart = CHARTS[name](zoom=True, orientation=orientation, legend_position="top",
+                         ref_bands=[gph.RefBand(20, 40, label="Values"),
+                                    gph.RefBand("a", axis="x", label="Some")],
+                         ref_lines=[gph.RefLine(20, label="Line")],
+                         notes=[gph.Note("n", "a", 30, distance=30)])
+    at = _texts(chart)
+    for text in ("Values", "Some", "Line"):
+        assert 0 <= at[text][0] <= 400 and 0 <= at[text][1] <= 300
+    assert at["Values"] != at["Line"]
+    spec = chart.to_dict()
+    drawn = [layer["mark"] for layer in spec["layer"]
+             if any(key.startswith(("_gph_band", "_gph_note", "_gph_ref"))
+                    for row in _rows(spec, layer)[:1] for key in row)]
+    assert len(drawn) >= 8 and all(mark["clip"] for mark in drawn)
+
+
+# ---------- Dumbbell ----------
+
+def _value_domain(chart) -> list[float]:
+    return next(layer["encoding"]["x"]["scale"]["domain"] for layer in chart.to_dict()["layer"]
+                if layer.get("encoding", {}).get("x", {}).get("field") == "value")
+
+
+def test_dumbbell_domain_includes_the_bands_and_the_notes():
+    low, high = _value_domain(CHARTS["dumbbell"]())
+    assert low > -20 and high < 150
+    low, high = _value_domain(CHARTS["dumbbell"](
+        ref_bands=[gph.RefBand(120, 150), gph.RefBand("a", axis="x")],
+        notes=[gph.Note("n", "a", -20)]))
+    assert low < -20 and high > 150
+    unknown = CHARTS["dumbbell"](notes=[gph.Note("n", "z", 500)])
+    assert _value_domain(unknown) == _value_domain(CHARTS["dumbbell"]())
+
+
+@pytest.mark.parametrize("options", [{}, {"label_mode": "difference"}])
+def test_dumbbell_note_goes_after_the_label_of_its_end(options):
+    def text_at(value, **kwargs):
+        chart = CHARTS["dumbbell"](notes=[gph.Note("n", "a", value)], **options, **kwargs)
+        return _note_texts(chart)[0]
+
+    assert text_at(40, show_labels=True)["dx"] > 35 and text_at(40)["dx"] == 10
+    first = text_at(30, show_labels=True)["dx"]  # the difference is only next to the last dot
+    assert first == -10 if options else first < -35
+    assert text_at(35, show_labels=True)["dy"] == -10  # in between: above the line
+
+
+def test_dumbbell_note_with_a_rounded_value_is_still_at_its_end():
+    df = pd.DataFrame({"category": ["a", "a", "b", "b"], "kind": ["x", "y"] * 2,
+                       "value": [10.04, 58.22, 30.0, 31.0]})
+
+    def text(category, value):
+        return _note_texts(gph.dumbbell_chart(df, series="kind", **KW, notes=[
+            gph.Note("n", category, value)]))[0]
+
+    assert text("a", 58.2)["dx"] == 10 and text("a", 10.1)["dx"] == -10
+    assert text("b", 31)["dx"] == 10 and text("b", 30)["dx"] == -10  # two dots very close
+    assert text("a", 35)["dy"] == -10
+
+
+def test_dumbbell_center_of_a_diverging_palette_is_gray():
+    """Like its dot: the center of the palette is almost white."""
+    df = pd.concat([DF, pd.DataFrame({"category": ORDER, "kind": "z", "value": 60.0})])
+    chart = gph.dumbbell_chart(df, series="kind", diverging=True, **KW, notes=[
+        gph.Note("n", "a", 40, series="y"), gph.Note("n", "a", 60, series="z")])
+    assert [mark["color"] for mark in _note_texts(chart)] == [
+        theme.NEUTRAL, {"expr": "scale('color', 2.0)"}]
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+def test_dumbbell_ref_line_text_is_outside(orientation):
+    x, y = _texts(CHARTS["dumbbell"](orientation=orientation, ref_lines=[
+        gph.RefLine(20, label="Line", show_value=True)]))["Line: 20.00"]
+    assert x > 400 if orientation == "vertical" else y < 0

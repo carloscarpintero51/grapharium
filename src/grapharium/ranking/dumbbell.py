@@ -8,12 +8,11 @@ with each other, with much less ink than grouped bars.
 
 It supports more than two series (e.g. men, total and women, or minimum, percentiles and
 maximum), shapes and icons per series, the line in the color of a series or as a gradient,
-diverging colors, icons or flags next to each category, and reference lines.
+diverging colors, icons or flags next to each category, reference lines, bands and notes.
 """
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict
 from typing import Literal, get_args
 
 import altair as alt
@@ -22,16 +21,19 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
     Palette,
     PointShape,
+    RefBand,
     RefLine,
     ValueFormat,
     add_params,
     approx_text_len,
+    as_list,
     build_tooltip,
     finalize,
-    ref_line_layers,
+    on_categories,
     scale_selection,
 )
 from grapharium.core import theme
@@ -124,6 +126,8 @@ def dumbbell_chart(
     icons: Mapping[str, str] | None = None,
     icon_size: int = 18,
     ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Dumbbell (Cleveland dot plot): compares two numeric values within each category, e.g. the
@@ -266,7 +270,17 @@ def dumbbell_chart(
     ref_lines : reference lines on the value axis (list of core.RefLine or dicts with its
         fields): a fixed value (a target) or a statistic of all the dots or of one series
         (RefLine.series, which takes its color). They always go on the value axis (vertical
-        in horizontal charts), whatever RefLine.axis is.
+        in horizontal charts), whatever RefLine.axis is, with their text outside the data area
+        (inside with zoom/pan, which clips it).
+    ref_bands : shaded ranges behind the dots (list of core.RefBand or dicts with its fields):
+        of values (axis="y", the default: a target range) or of categories (axis="x"), whatever the
+        orientation. A band on a category that isn't in the chart isn't drawn. Their text goes
+        outside the data area (inside with zoom/pan). See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        category in `x` and the value in `y`, whatever the orientation. With Note.series, in the
+        color of that series. Without Note.position, a note on one of the ends of the line goes
+        away from it (after its label) and one in between, to its side. A note on a category that
+        isn't in the chart isn't drawn. See core.Note.
     """
     _check_choice("sort", sort, get_args(DumbbellSort))
     _check_choice("line_color", line_color, get_args(LineColor))
@@ -296,9 +310,13 @@ def dumbbell_chart(
     differences = label_mode == "difference" and pair is not None
     label_format = _signed(value_format) if differences else value_format
     label_values = rows[_DIFF] if differences else data[y]
-    fixed = [float(line.value if isinstance(line, RefLine) else line.get("value"))
-             for line in ref_lines or []
-             if _is_number(line.value if isinstance(line, RefLine) else line.get("value"))]
+    fixed = [float(value) for value in (
+        *(line.value for line in as_list(ref_lines, RefLine)),
+        *(limit for band in as_list(ref_bands, RefBand) if band.axis != "x"
+          for limit in (band.start, band.end)),
+        *(note.y for note in on_categories(as_list(notes, Note), order,
+                                           b.category_label(df[x], date_format))),
+    ) if _is_number(value)]
     low, high = _domain(
         pd.concat([data[y], pd.Series(fixed, dtype=float)]), zero,
         show_labels, label_values, label_format, orientation, width, height,
@@ -308,11 +326,14 @@ def dumbbell_chart(
     if tooltip_fields:
         rows = b.merge_tooltip_fields(rows, df, x, tooltip_fields, date_format)
 
-    category = b.category_encoding(x, order, x_title, orientation)
-    if category_icons:  # room for the icons between the labels and the data area
-        axis = category.to_dict().get("axis") or {}
-        category = category.axis(**axis,
-                                 labelPadding=_ICON_GAP + icon_size + _ICON_LABEL_GAP)
+    def category_enc(field: str, fix_order: bool = True) -> alt.X | alt.Y:
+        encoding = b.category_encoding(field, order, x_title, orientation, fix_order=fix_order)
+        if not category_icons:
+            return encoding
+        # Room for the icons between the labels and the data area
+        axis = encoding.to_dict().get("axis") or {}
+        return encoding.axis(**axis, labelPadding=_ICON_GAP + icon_size + _ICON_LABEL_GAP)
+
     value_channel = "x" if orientation == "horizontal" else "y"
     inline = show_legend and (legend_position == "inline" or diverging)
     with_legend = show_legend and not inline
@@ -324,7 +345,16 @@ def dumbbell_chart(
     def encode(value, value2: str | None = None) -> dict:
         return b.bar_encoding(orientation, category=category, value=value, value2=value2)
 
-    value_scale = alt.Scale(domain=[low, high], nice=False, zero=False)
+    radius = np.sqrt(max(sizes.values(), default=_DEFAULT_SIZE)) / 2
+    label_gap = int(radius) + 4  # from the center of the dot to the text
+    row_notes = b.bar_notes(
+        notes, df, x, order, orientation, date_format, (low, high),
+        labels=_end_labels(data, rows, x, y, differences, label_format, orientation, int(radius))
+        if show_labels and (differences or label_mode == "values") else None,
+        spans={c: (ys.min(), ys.max()) for c, ys in data.groupby(x)[y]},
+    )
+    value_scale = b.label_scale(orientation, notes=row_notes) or alt.Scale()
+    value_scale.domain, value_scale.nice, value_scale.zero = [low, high], False, False
 
     def value_enc(field: str):
         return b.value_encoding(
@@ -336,17 +366,26 @@ def dumbbell_chart(
     color_type = "Q" if diverging else "N"
     varied_shapes = len(set(shapes.values())) > 1 or isinstance(point_shape, Mapping)
     center = _center(series_order) if diverging else None
+
+    # 1. Bands and reference lines (below everything; the texts and the notes, above the dots)
+    marks = b.annotations(
+        "dumbbell_chart", df, x, order, category_enc, value_enc, orientation,
+        ref_lines=ref_lines, ref_bands=ref_bands, notes=row_notes, values=data[y],
+        value_format=value_format, date_format=date_format, gap=b.PADDING,
+        groups=data[b.SERIES],
+        colors={s: theme.NEUTRAL if diverging and k == center else theme.scale_color(k)
+                for s, k in keys.items()},
+        clip=clip,
+    )
+    category = category_enc(x, marks.fix_order)
+    layers = [*marks.bands, *marks.rules]
+    legend_offset = marks.legend_offset(legend_position)
     color = _centered(_INDEX, center, alt.Color(
         f"{_INDEX if diverging else b.SERIES}:{color_type}", title=None,
         scale=alt.Scale(**scale_kwargs),
-        legend=_legend(with_legend, legend_position, varied_shapes and not diverging),
+        legend=_legend(with_legend, legend_position, varied_shapes and not diverging,
+                       legend_offset),
     ))
-
-    layers = []
-    # 1. Reference lines (below everything; the texts, above the dots)
-    ref_rules, ref_texts = _ref_layers(ref_lines, value_enc, value_channel, data, y,
-                                       keys, label_format, clip)
-    layers += ref_rules
 
     # 2. Line of each row (below the dots). The legend is per series, not per row
     line_opacity = b.bar_opacity(hover, click, None)
@@ -361,7 +400,7 @@ def dumbbell_chart(
         point_enc["shape"] = alt.Shape(
             f"{b.SERIES}:N", title=None,
             scale=alt.Scale(domain=series_order, range=[shapes[s] for s in series_order]),
-            legend=_legend(with_legend, legend_position, True),
+            legend=_legend(with_legend, legend_position, True, legend_offset),
         )
     if isinstance(point_size, Mapping):
         point_enc["size"] = alt.Size(
@@ -378,11 +417,9 @@ def dumbbell_chart(
     layers.append(add_params(points, legend, scales))
 
     # 4. Labels: in the color of their series (the color scale, like the dots)
-    radius = np.sqrt(max(sizes.values(), default=_DEFAULT_SIZE)) / 2
     if show_labels:
-        gap = int(radius) + 4  # from the center of the dot to the text
         if differences:
-            layers += _difference_labels(rows, encode, orientation, gap, label_format,
+            layers += _difference_labels(rows, encode, orientation, label_gap, label_format,
                                          color_type, scale_kwargs, center, opacity)
         elif label_mode == "values":
             labels = alt.Chart(data).encode(
@@ -390,7 +427,7 @@ def dumbbell_chart(
                 color=color, opacity=opacity, **encode(f"{y}:Q"),
             )
             # Two layers because the position (dx / dy + align) can't depend on datum
-            for side, position in _label_positions(orientation, gap).items():
+            for side, position in _label_positions(orientation, label_gap).items():
                 layers.append(
                     labels.transform_filter(alt.datum[_SIDE] == side)
                     .mark_text(fontSize=11, clip=True, **position)
@@ -398,7 +435,7 @@ def dumbbell_chart(
     if inline:
         layers.append(_series_names(data, x, y, order, encode, color, orientation,
                                     radius + _NAME_GAP))
-    layers += ref_texts
+    layers += marks.texts + marks.notes + marks.series_notes
 
     # 5. Category icons, outside the data area, next to their labels
     layers += _icon_layers(category_icons, order, x, category, orientation, icon_size)
@@ -598,11 +635,17 @@ def _color_scale(
     return kwargs
 
 
-def _legend(show: bool, position: str, shapes: bool) -> alt.Legend | None:
-    """Legend on one side; with shapes per series, each symbol has its own."""
+def _legend(
+    show: bool, position: str, shapes: bool, offset: float | None = None,
+) -> alt.Legend | None:
+    """
+    Legend on one side; with shapes per series, each symbol has its own. `offset`: px from the data
+    area (Annotations.legend_offset); None = Vega's.
+    """
     if not show:
         return None
-    return alt.Legend(orient=position, **({} if shapes else {"symbolType": "circle"}))
+    return alt.Legend(orient=position, **({} if shapes else {"symbolType": "circle"}),
+                      **({} if offset is None else {"offset": offset}))
 
 
 def _center(series_order: list) -> float | None:
@@ -716,6 +759,22 @@ def _label_positions(orientation: Orientation, gap: int) -> dict:
     }
 
 
+def _end_labels(
+    data: pd.DataFrame, rows: pd.DataFrame, x: str, y: str, differences: bool,
+    label_format: str, orientation: Orientation, radius: int,
+) -> dict:
+    """Labels of each category, for the notes on its dots (labels of b.bar_notes)."""
+    if differences:
+        shown = rows[rows[_DIFF].notna()]
+        return b.bar_labels(shown[x], shown[_END], shown[_DIFF], label_format, orientation, radius)
+    labels = {}
+    shown = data[data[_SIDE] != ""]
+    for category, value in zip(shown[x], shown[y]):
+        px = b.label_px([value], label_format, orientation, radius)
+        labels.setdefault(category, []).append((value, px))
+    return labels
+
+
 def _difference_labels(
     rows: pd.DataFrame,
     encode,
@@ -800,25 +859,6 @@ def _icon_layers(
             ).encode(**{cat: category}, **position)
         )
     return layers
-
-
-def _ref_layers(
-    ref_lines, value_enc, value_channel: str, data: pd.DataFrame, y: str, keys: dict,
-    value_format: str, clip: bool,
-) -> tuple[list, list]:
-    """Reference lines on the value axis, with its same axis and scale."""
-    if not ref_lines:
-        return [], []
-    lines = []
-    for line in ref_lines:
-        fields = line if isinstance(line, dict) else asdict(line)
-        lines.append(RefLine(**{**fields, "axis": value_channel}))
-    return ref_line_layers(
-        lines, x_channel=value_enc, y_channel=value_enc, x_kind="Q",
-        values=data[y], x_values=data[y], groups=data[b.SERIES],
-        series_colors={s: theme.scale_color(k) for s, k in keys.items()},
-        value_format=value_format, clip=clip,
-    )
 
 
 def _domain(

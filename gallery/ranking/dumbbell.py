@@ -241,6 +241,25 @@ with show_code():
         )
     )
 
+st.subheader("Bands and notes")
+st.caption(
+    "Life expectancy in 1990 and 2005, with the range below 60 years shaded. South Africa and Kenya "
+    "are the only two that went down. A note at the end of a line goes away from it, and with "
+    "`series` it takes the color of that year."
+)
+with show_code():
+    st.altair_chart(
+        gph.dumbbell_chart(
+            recent, x="country", y="life_expect", series="year", sort="difference",
+            value_format=".1f", height=450,
+            ref_bands=[gph.RefBand(None, 60, label="Below 60 years")],
+            notes=[
+                gph.Note("Up 8 years", x="Rwanda", y=58.2, series="2005"),
+                gph.Note("Down 12 years", x="South Africa", y=52.1, series="2005"),
+            ],
+        )
+    )
+
 st.subheader("Selection")
 st.caption("Click a row to select its variety; click the legend to highlight a year.")
 with show_code():

@@ -221,7 +221,7 @@ def stacked_bar_chart(
         "stacked_bar_chart", df, x, order,
         lambda field: b.category_encoding(field, order, x_title, orientation, gap, True),
         value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
-        values=columns[b.TOTAL], value_format=value_format, extent=_stack_extent(data, x, y),
+        values=columns[b.TOTAL], value_format=value_format,
         date_format=date_format,
         gap=gap,
         colors=b.series_colors(series_order) if series else None,

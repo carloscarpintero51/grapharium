@@ -262,6 +262,15 @@ _THEMED = {
         _PEOPLE, x="name", y="score", y2="other",
         ref_bands=[gph.RefBand(1, 2, label="Band", series="score")],
         notes=[gph.Note("Note", "B", 4, series="other", distance=30)]),
+    "boxplot_bands_and_notes": lambda: gph.boxplot_chart(
+        _TWO_SERIES, x="t", y="v", series="s", ref_bands=[gph.RefBand(1, 2, label="Band")],
+        notes=[gph.Note("Note", 1, 2, series="b", distance=30)]),
+    "dumbbell_bands_and_notes": lambda: gph.dumbbell_chart(
+        _TWO_SERIES, x="t", y="v", series="s", ref_bands=[gph.RefBand(1, 2, label="Band")],
+        notes=[gph.Note("Note", 1, 2, series="b", distance=30)]),
+    "histogram_bands_and_notes": lambda: gph.histogram_chart(
+        _TWO_SERIES, x="v", series="s", ref_bands=[gph.RefBand(1, 2, axis="x", label="Band")],
+        notes=[gph.Note("Note", 1, 2, series="b", distance=30)]),
     "grouped_bar_bands_and_notes": lambda: gph.grouped_bar_chart(
         _TWO_SERIES, x="t", y="v", series="s", ref_bands=[gph.RefBand(1, 2, label="Band")],
         notes=[gph.Note("Note", 1, 2, series="b", distance=30)]),
