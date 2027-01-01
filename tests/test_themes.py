@@ -6,6 +6,7 @@ The rules (contrast, palettes, font) run on their own for each theme in the fold
 
 import importlib.util
 import json
+from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
@@ -315,6 +316,99 @@ def test_set_theme_shows_nothing_in_a_notebook(capsys):
     # As the last line of a cell, IPython calls _ipython_display_ instead of writing the repr
     assert gph.set_theme("dark")._ipython_display_() is None
     assert capsys.readouterr().out == ""
+
+
+# ---------- Theme in a JSON file ----------
+
+
+def _theme_file(tmp_path, content, name="brand.json") -> Path:
+    path = tmp_path / name
+    path.write_text(content if isinstance(content, str) else json.dumps(content),
+                    encoding="utf-8")
+    return path
+
+
+def test_theme_file(tmp_path):
+    path = _theme_file(tmp_path, {**_COLORS, "text": "#eeeeee", "font": "Georgia, serif"})
+    gph.set_theme(path)
+    config = _config()
+    assert config["background"] == "#101010"
+    assert config["axis"]["gridColor"] == "#303030"
+    assert config["axis"]["labelColor"] == "#eeeeee"
+    assert config["font"] == "Georgia, serif"
+    assert list(config["range"]["category"]) == _COLORS["categorical"]
+    assert _exported_background() == "#101010"
+
+
+@pytest.mark.parametrize("base", [None, "dark"])
+def test_theme_file_inherits_from_its_base(tmp_path, base):
+    values = {"grid": "#303030"} if base is None else {"base": base, "grid": "#303030"}
+    ours, parent = load_theme(_theme_file(tmp_path, values)), load_theme(base or "light")
+    assert ours == replace(parent, grid="#303030")
+    assert parent.grid != "#303030"  # the theme of the package doesn't change
+
+
+def test_theme_file_as_text(tmp_path, monkeypatch):
+    _theme_file(tmp_path, _COLORS, name="Brand.JSON")
+    monkeypatch.chdir(tmp_path)
+    gph.set_theme("Brand.JSON")
+    assert _config()["background"] == "#101010"
+
+
+def test_theme_file_in_a_with_and_with_background(tmp_path):
+    path = _theme_file(tmp_path, _COLORS)
+    before = _config()
+    with gph.set_theme(path, background=None):
+        assert _config()["background"] == "transparent"
+        assert _config()["axis"]["gridColor"] == "#303030"
+    assert _config() == before
+
+
+def test_theme_file_is_read_on_each_call(tmp_path):
+    gph.set_theme(_theme_file(tmp_path, _COLORS))
+    gph.set_theme(_theme_file(tmp_path, {**_COLORS, "background": "#202020"}))
+    assert _config()["background"] == "#202020"
+
+
+def test_theme_file_with_bom(tmp_path):
+    path = tmp_path / "brand.json"
+    path.write_text(json.dumps(_COLORS), encoding="utf-8-sig")  # as some Windows editors do
+    assert load_theme(path).background == "#101010"
+
+
+@pytest.mark.parametrize("content, message", [
+    ({"backgroud": "#101010"}, r"unknown fields \['backgroud'\].*'background'"),
+    ({"grid": "gray"}, "grid must be a color"),
+    ({"grid": None}, "grid must be a color"),
+    ({"categorical": "#101010"}, "categorical must be a list"),
+    ({"base": "drak"}, "base must be one of .*'dark'.*got 'drak'"),
+    ({"base": ["dark"]}, "base must be one of"),
+    ({"base": "other.json"}, "base must be one of"),  # only themes of the package
+    ("{'grid': '#303030'}", "isn't a valid JSON file"),
+    ("", "isn't a valid JSON file"),
+    ("[]", "must be a JSON object"),
+])
+def test_theme_file_rejects_bad_content(tmp_path, content, message):
+    path, before = _theme_file(tmp_path, content), _config()
+    with pytest.raises(ValueError, match=message) as error:
+        gph.set_theme(path)
+    assert "brand.json" in str(error.value)
+    assert _config() == before
+
+
+def test_theme_file_not_found(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    before = _config()
+    with pytest.raises(FileNotFoundError) as error:
+        gph.set_theme("brand.json")
+    assert str(tmp_path / "brand.json") in str(error.value)
+    assert _config() == before
+
+
+def test_theme_file_of_the_docs(tmp_path):
+    text = (ROOT / "docs" / "theme.md").read_text(encoding="utf-8")
+    example = text.split("```json\n")[1].split("```")[0]
+    assert load_theme(_theme_file(tmp_path, example)).font == "Georgia, serif"
 
 
 # ---------- Exported images ----------
