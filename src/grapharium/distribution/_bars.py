@@ -544,6 +544,19 @@ def bar_notes(
     return out
 
 
+def marked_values(
+    ref_lines: Sequence[RefLine | dict] | None, ref_bands: Sequence[RefBand | dict] | None,
+) -> list[float]:
+    """Numbers of the lines and bands on the value axis, for the charts that set its domain (the
+    statistics are always within the data)."""
+    values = [line.value for line in as_list(ref_lines, RefLine)]
+    for band in as_list(ref_bands, RefBand):
+        if band.axis != "x":
+            values += [band.start, band.end]
+    numbers = (pd.to_numeric(value, errors="coerce") for value in values)
+    return [float(number) for number in numbers if pd.notna(number)]
+
+
 def bar_labels(
     keys: Iterable, ends: Iterable[float], values: Iterable[float], value_format: str,
     orientation: Orientation, gap: float = 0,

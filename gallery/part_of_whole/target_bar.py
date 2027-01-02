@@ -120,6 +120,24 @@ with show_code():
                              value_format=",.0f", label_parts=("percent",), height=450)
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "A line at a fixed value, a band over the summer (`axis=\"x\"`; without it, over a range of "
+    "values) and two notes. Their rings stay on the value and their texts go past the goal and the "
+    "label."
+)
+with show_code():
+    st.altair_chart(
+        gph.target_bar_chart(
+            sun, x="month", target="normal", over_target="good", value_format=",.0f",
+            orientation="vertical", y_title="Sunny days", height=520,
+            ref_lines=[gph.RefLine(15, label="Half the month")],
+            ref_bands=[gph.RefBand("Jun", "Aug", axis="x", label="Summer")],
+            notes=[gph.Note("Sunniest\nmonth", x="Jul", y=25),
+                   gph.Note("Furthest\nfrom goal", x="Jan", y=2)],
+        )
+    )
+
 st.subheader("Selection")
 st.caption("Click a bar to select its month; click the legend to highlight a status.")
 with show_code():

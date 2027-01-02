@@ -1,4 +1,5 @@
-"""Reference lines in the charts with a category axis: bars, boxplot and waterfall."""
+"""Reference lines in the charts with a category axis: bars, boxplot, waterfall and target
+bar."""
 
 import re
 
@@ -26,6 +27,8 @@ CHARTS = {
                                                                       **KW, **kw),
     "boxplot": lambda **kw: gph.boxplot_chart(DF, series="kind", **KW, **kw),
     "waterfall": lambda **kw: gph.waterfall_chart(TOTALS, **KW, **kw),
+    "target_bar": lambda **kw: gph.target_bar_chart(TOTALS.assign(target=[40.0, 60.0, 100.0]),
+                                                    **KW, **kw),
 }
 # Percentages only take a share as value
 VALUES = {name: 0.5 if name == "percent_stacked_bar" else 60 for name in CHARTS}
@@ -90,6 +93,7 @@ def test_statistics():
     assert _values(CHARTS["stacked_bar"](ref_lines=stats)) == [80, 70, 30, 140]  # of the totals
     assert _values(CHARTS["grouped_bar"](ref_lines=stats)) == [40, 35, 10, 90]
     assert _values(CHARTS["boxplot"](ref_lines=stats)) == [40, 35, 10, 90]
+    assert _values(CHARTS["target_bar"](ref_lines=stats)) == [80, 70, 30, 140]  # not the targets
     # Running total: 30, 100, 240 (the final bar repeats it and doesn't count)
     assert _values(CHARTS["waterfall"](ref_lines=stats)) == pytest.approx([370 / 3, 100, 30, 240])
 
@@ -113,7 +117,8 @@ def test_boxplot_line_of_a_series_is_gray_with_a_continuous_scale():
     assert _refs(spec, "rule")[0][0]["mark"]["color"] == gph.core.theme.NEUTRAL
 
 
-@pytest.mark.parametrize("name", ["bar", "stacked_bar", "percent_stacked_bar", "waterfall"])
+@pytest.mark.parametrize("name", ["bar", "stacked_bar", "percent_stacked_bar", "waterfall",
+                                  "target_bar"])
 def test_series_is_not_available_without_bars_per_series(name):
     with pytest.raises(ValueError, match=f"{name}_chart: RefLine.series"):
         CHARTS[name](ref_lines=[gph.RefLine(VALUES[name], series="x")])
@@ -131,7 +136,8 @@ def test_empty_data(name):
     lines = [gph.RefLine(0.5, label="T")]
     if name != "percent_stacked_bar":
         lines.append(gph.RefLine("mean", label="Mean"))  # no data: it isn't drawn
-    chart = fn(DF.iloc[:0], ref_lines=lines)
+    target = {"target": "value"} if name == "target_bar" else {}  # no such column by default
+    chart = fn(DF.iloc[:0], **target, ref_lines=lines)
     assert _values(chart) == [0.5]
     vlc.vegalite_to_vega(chart.to_dict())
 

@@ -77,7 +77,7 @@ class Note:
     """
     A short text anchored to a point of the chart.
 
-    text : the note. "\\n" starts a new line.
+    text : the note. "\\n" starts a new line; empty, only the ring is drawn.
     x / y : the point, in values of each axis (x: a date, a number or a category, whatever the chart
         has). In horizontal bars, `x` is still the category and `y` the value. In gantt_chart, `x` is
         a date and `y` the name of a task. A note without one of them (None or NaN) isn't drawn.
@@ -270,13 +270,14 @@ def note_layers(
                 base.mark_point(filled=False, size=_MARKER_SIZE, color=color, strokeWidth=1.5,
                                 opacity=1, clip=clip, **offset(shifted))
             )
-        layers.append(
-            base.mark_text(color=color, fontSize=_FONT_SIZE, lineBreak="\n",
-                           lineHeight=_LINE_HEIGHT, clip=clip, **offset(shifted),
-                           **_note_text(position, sign * (room + note.distance),
-                                        str(note.text).count("\n")))
-            .encode(text=alt.Text(f"{_TEXT}:N"))
-        )
+        if note.text != "":
+            layers.append(
+                base.mark_text(color=color, fontSize=_FONT_SIZE, lineBreak="\n",
+                               lineHeight=_LINE_HEIGHT, clip=clip, **offset(shifted),
+                               **_note_text(position, sign * (room + note.distance),
+                                            str(note.text).count("\n")))
+                .encode(text=alt.Text(f"{_TEXT}:N"))
+            )
     return layers
 
 

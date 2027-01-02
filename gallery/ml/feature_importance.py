@@ -105,6 +105,22 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "The average is that of the 30 features, not only of the 10 shown: nine are above it. "
+    "Bands (`axis=\"x\"`) and notes go on a feature by its name."
+)
+with show_code():
+    st.altair_chart(
+        gph.feature_importance_chart(
+            forest, top_n=10,
+            ref_lines=[gph.RefLine("mean", label="Average")],
+            ref_bands=[gph.RefBand("worst radius", "mean concave points", axis="x",
+                                   label="60% of the total")],
+            notes=[gph.Note("Only mean in the top 5", x="mean concave points", y=0.098)],
+        )
+    )
+
 st.subheader("Multiclass")
 st.caption(
     "Wines from three cultivars: one row of coefficients per cultivar. `class_label` "

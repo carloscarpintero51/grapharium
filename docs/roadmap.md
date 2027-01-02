@@ -62,9 +62,10 @@ The goal is to have both, and `ref_lines`, in every chart where marking a value,
 helps to read it:
 
 - **Available:** line, forecast, dual axis, scatter, boxplot, histogram, histogram with boxplot,
-  dumbbell, the bar charts (bar, grouped, stacked and percent stacked), waterfall and gantt.
-- **Pending:** target bar and feature importance; extremes line, bump and learning curve; clusters,
-  prediction error, ROC and precision-recall.
+  dumbbell, the bar charts (bar, grouped, stacked and percent stacked), waterfall, gantt, target bar
+  and feature importance.
+- **Pending:** extremes line, bump and learning curve; clusters, prediction error, ROC and
+  precision-recall.
 
 The rest are left out on purpose: they have no axes to mark (donut, gauge, radar, treemap, sankey,
 maps...), their color is the value (heatmap, confusion matrix) or they already have their own way to

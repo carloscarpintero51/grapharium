@@ -310,13 +310,9 @@ def dumbbell_chart(
     differences = label_mode == "difference" and pair is not None
     label_format = _signed(value_format) if differences else value_format
     label_values = rows[_DIFF] if differences else data[y]
-    fixed = [float(value) for value in (
-        *(line.value for line in as_list(ref_lines, RefLine)),
-        *(limit for band in as_list(ref_bands, RefBand) if band.axis != "x"
-          for limit in (band.start, band.end)),
-        *(note.y for note in on_categories(as_list(notes, Note), order,
-                                           b.category_label(df[x], date_format))),
-    ) if _is_number(value)]
+    shown_notes = on_categories(as_list(notes, Note), order, b.category_label(df[x], date_format))
+    fixed = [*b.marked_values(ref_lines, ref_bands),
+             *(float(note.y) for note in shown_notes if _is_number(note.y))]
     low, high = _domain(
         pd.concat([data[y], pd.Series(fixed, dtype=float)]), zero,
         show_labels, label_values, label_format, orientation, width, height,
