@@ -20,10 +20,10 @@ validation, "train_loss" or "loss" training, "test_loss" test. It draws with lin
 per set, the rule and the tooltip with the value of all of them at the epoch under the cursor) and
 adds the best validation epoch and the bands.
 
-Layers, from bottom to top: bands (± one deviation of the folds, the gap between training and
-validation), the rule of the best epoch and those of line_chart (the cursor rule, the lines and the
-points), the text and the ring of the best epoch and, on top of everything, the invisible hover
-layer of line_chart.
+Layers, from bottom to top: the bands of ref_bands, those of the chart (± one deviation of the
+folds, the gap between training and validation), the rule of the best epoch and those of line_chart
+(the reference lines, the cursor rule, the lines, the points and the notes), the text and the ring
+of the best epoch and, on top of everything, the invisible hover layer of line_chart.
 """
 
 import re
@@ -38,7 +38,12 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
+    RefBand,
+    RefLine,
     ValueFormat,
+    as_list,
+    band_label_room,
     format_value,
     static_domains,
 )
@@ -83,6 +88,7 @@ _TEXT = "_gph_text"
 _STD_OPACITY = 0.15  # fill of the band of ± one deviation
 _GAP_OPACITY = 0.12  # fill of the gap between training and validation
 _FONT_SIZE = 11  # text of the best epoch, like that of the reference lines
+_TEXT_ROW = 14  # height (px) of each row of texts at the top of the chart (reference lines)
 _RING_SIZE = 200  # area (px²) of the ring of the best epoch
 _SCORE = "score"  # metric of the output of sklearn's learning_curve
 
@@ -131,6 +137,9 @@ def learning_curve_chart(
     show_legend: bool = True,
     legend_position: LegendPosition = "top",
     legend_highlight: bool = True,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Learning curve: the training and validation loss (or a metric) per epoch, to see whether the
@@ -223,6 +232,15 @@ def learning_curve_chart(
         doesn't wrap.
     legend_highlight : clicking the legend highlights that curve and dims the others (shift+click
         for several; double click clears).
+    ref_lines : reference lines (list of core.RefLine or dicts with its fields): horizontal at a
+        value of the metric (a baseline, a target) or a statistic ("mean", "median", "min", "max"),
+        or vertical at an epoch (the learning rate changes). With `series`, the statistic is that of
+        a curve, by its name in the legend (RefLine("min", series="Validation")); without it, that
+        of all the curves together. See core.RefLine.
+    ref_bands : shaded ranges below the curves (list of core.RefBand or dicts with its fields), of
+        epochs (axis="x", e.g. the warm-up) or of values (axis="y", the default). See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        epoch in `x` and the value in `y`. See core.Note.
 
     No tooltip_fields: the input is a history, not a DataFrame with more columns.
     """
@@ -282,7 +300,7 @@ def learning_curve_chart(
         auto_scale_y=auto_scale_y, interpolate=interpolate, line_width=line_width,
         line_dash=line_dash, show_points=show_points, point_size=point_size,
         show_legend=show_legend and len(order) > 1, legend_position=legend_position,
-        legend_highlight=legend_highlight,
+        legend_highlight=legend_highlight, ref_lines=ref_lines, ref_bands=ref_bands, notes=notes,
     )
     if not len(data):
         return chart
@@ -295,8 +313,12 @@ def learning_curve_chart(
     # right below the invisible hover layer
     rule = []
     if best and not several:
+        # Its text goes below those of the vertical bands and lines, also at the top
+        taken = band_label_room(ref_bands) + _TEXT_ROW * sum(
+            line.axis == "x" and bool(line.label or line.show_value)
+            for line in as_list(ref_lines, RefLine))
         rule, text = _best_rule(best[0][1], data[x_name], x_name, x_enc, clip,
-                                bottom=higher_is_better)
+                                bottom=higher_is_better, top=taken)
         chart.layer.insert(len(chart.layer) - 1, text)
     for label, x, y in best:
         point = pd.DataFrame({x_name: [x], metric: [y]})
@@ -305,8 +327,8 @@ def learning_curve_chart(
             stroke=theme.scale_color(label), clip=clip,
         ).encode(x=_retarget(x_enc, x_name), y=_retarget(y_enc, metric)))
 
-    # Bands, below everything. Without a color channel: the legend (and its click) is that of the
-    # first layer with color, which must still be that of the lines
+    # Bands, below everything but those of ref_bands. Without a color channel: the legend (and its
+    # click) is that of the first layer with color, which must still be that of the lines
     bands = []
     if gap_pair is not None:
         bands.append(_band(_gap_frame(gap_pair, x_name), x_name, x_enc, y_enc,
@@ -317,7 +339,8 @@ def learning_curve_chart(
         bands.append(_band(frame, x_name, x_enc, y_enc,
                            fill=theme.scale_color(curve.label), opacity=_STD_OPACITY,
                            clip=clip))
-    chart.layer[:0] = bands + rule
+    first = next(i for i, layer in enumerate(chart.layer) if _mark(layer) != "rect")
+    chart.layer[first:first] = bands + rule
     if bands:
         # The deviation band goes beyond the curves: the y axis must include it. Its domain is
         # fixed again with all the layers (core.static_domains)
@@ -622,12 +645,13 @@ def _retarget(enc, field: str):
 
 
 def _best_rule(best_x: float, xs: pd.Series, x_name: str, x_enc: alt.X,
-               clip: bool, bottom: bool) -> tuple[list[alt.Chart], alt.Chart]:
+               clip: bool, bottom: bool, top: float = 0) -> tuple[list[alt.Chart], alt.Chart]:
     """
     Dashed vertical rule at the best epoch and its text ("Best epoch: 12"): to its right, or to its
     left if the epoch is in the right half (otherwise, the text would leave the chart). At the top
     if lower is better (the curves end at the bottom) and at the bottom if higher is better
-    (`bottom`: they end at the top), where it doesn't cover them.
+    (`bottom`: they end at the top), where it doesn't cover them. `top`: px already taken there by
+    other texts.
     """
     label = f"Best {x_name.lower()}: {best_x:,g}"
     frame = pd.DataFrame({x_name: [best_x], _TEXT: [label]})
@@ -638,7 +662,7 @@ def _best_rule(best_x: float, xs: pd.Series, x_name: str, x_enc: alt.X,
     text = base.mark_text(
         color=theme.NEUTRAL, fontSize=_FONT_SIZE,
         **(dict(baseline="bottom", y="height", dy=-2) if bottom
-           else dict(baseline="top", y=0, dy=2)),
+           else dict(baseline="top", y=0, dy=2 + top)),
         align="right" if right_half else "left", dx=-4 if right_half else 4, clip=clip,
     ).encode(text=alt.Text(f"{_TEXT}:N"))
     return [rule], text

@@ -100,6 +100,22 @@ st.caption(
 with show_code():
     st.altair_chart(gph.learning_curve_chart(histories, splits=["validation"]))
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "A line can be a statistic of one curve, by its name in the legend: here, the lowest "
+    "validation loss. Bands go over a range of epochs (`axis=\"x\"`) or of values, and notes on a "
+    "point."
+)
+with show_code():
+    st.altair_chart(
+        gph.learning_curve_chart(
+            history,
+            ref_lines=[gph.RefLine("min", series="Validation", label="Lowest", show_value=True)],
+            ref_bands=[gph.RefBand(5, None, axis="x", label="Overfitting")],
+            notes=[gph.Note("Both losses\njump", x=28, y=0.692)],
+        )
+    )
+
 st.subheader("By training size")
 st.caption(
     "The output of sklearn's learning_curve: accuracy of an SVM by number of training "

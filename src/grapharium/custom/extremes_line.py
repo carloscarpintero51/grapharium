@@ -3,25 +3,39 @@ Extremes line: the evolution of a single series colored by its level, with the m
 minimum marked. Designed for balances, prices or inventories: where it peaked and bottomed out and,
 on request, which were the largest jumps.
 
-Layers, from bottom to top: the line (one stretch per pair of consecutive points), the points
-isolated between gaps, the point under the cursor (or the selected one), the jump labels, the
-markers and texts of the maximum and the minimum and, on top of everything, an invisible layer with
-one point per x value that receives the hover, the click and the tooltip.
+Layers, from bottom to top: the bands, the reference lines, the line (one stretch per pair of
+consecutive points), the points isolated between gaps, the point under the cursor (or the selected
+one), the jump labels, the markers and texts of the maximum and the minimum, the texts of the bands
+and the reference lines, the notes and, on top of everything, an invisible layer with one point per
+x value that receives the hover, the click and the tooltip.
 """
+
+from collections.abc import Sequence
+from dataclasses import replace
 
 import altair as alt
 import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Palette,
+    RefBand,
+    RefLine,
     ValueFormat,
     add_params,
+    as_list,
+    band_label_room,
     build_tooltip,
     click_selection,
     finalize,
     grid_kwargs,
     hover_selection,
+    note_layers,
+    note_size,
+    on_categories,
+    ref_band_layers,
+    ref_line_layers,
     scale_selection,
     static_domains,
     top_n_mask,
@@ -29,6 +43,7 @@ from grapharium.core import (
 )
 from grapharium.core.reference import AxisKind
 from grapharium.core import theme
+from grapharium.distribution import _bars as b
 
 # Sizes (area in px² of the points) and separations (px)
 _MARKER_SIZE = 70  # markers of the maximum and the minimum
@@ -37,6 +52,11 @@ _ISOLATED_SIZE = 30  # point isolated between gaps
 _EXTREME_DY = 14  # text of the maximum above, that of the minimum below
 _LABEL_GAP = 4  # jump labels: separation from the point in x and in y
 _Y_PADDING = 20  # margin of the y axis so the texts of the extremes fit
+_AXIS_PX = 30  # px of the height taken by the x axis in Streamlit (in Jupyter it goes outside)
+_MAX_Y_MARGIN = 0.3  # cap on the margin of each side (share of the height) with notes
+_JUMP_PX = 16  # height taken by a jump label, from its point
+_TEXT_ROW = 14  # height of each row of texts at the top of the chart (vertical reference lines)
+_NOTE_NEAR = 0.01  # a note this close to a point (share of the range) is on it: usually rounded
 
 # Internal columns (prefixed so they don't clash with the user's)
 # Copy of x encoded by all the layers. The original column is not encoded, so Vega doesn't
@@ -80,6 +100,9 @@ def extremes_line_chart(
     max_labels: int | None = 0,
     max_color: str | None = None,
     min_color: str | None = None,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Extremes line: evolution of a single series (e.g. the balance of an account) colored by its
@@ -160,6 +183,18 @@ def extremes_line_chart(
     max_color : custom CSS color of the triangle and the value of the maximum. None = the theme's
         green. It looks the same in light and dark modes: a mid tone works best.
     min_color : same for the minimum. None = the theme's red.
+    ref_lines : reference lines (list of core.RefLine or dicts with its fields): vertical at a
+        value of x (an event) or horizontal at a value of y or a statistic ("mean", "median",
+        "min", "max"), with their own dash, color, thickness and text. RefLine.series is not
+        available: there is a single series. See core.RefLine.
+    ref_bands : shaded ranges below the line (list of core.RefBand or dicts with its fields):
+        vertical over a range of x (a recession) or horizontal over a range of y (a target range).
+        Their limits count for the domain of the axis. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), to explain
+        a peak or a change. On the maximum, the minimum or a labeled jump, the text goes after
+        their value; on the first two there is no ring: the triangle marks the point. See core.Note.
+
+    With categories in `x`, the lines, bands and notes on one that isn't in the chart aren't drawn.
     """
     high_color = theme.own_color(max_color, theme.POSITIVE, "max_color")
     low_color = theme.own_color(min_color, theme.NEGATIVE, "min_color")
@@ -196,6 +231,12 @@ def extremes_line_chart(
         and (order[-1] - order[0]) >= pd.Timedelta(days=730)
     )
 
+    lines, bands = as_list(ref_lines, RefLine), as_list(ref_bands, RefBand)
+    notes = as_list(notes, Note)
+    if x_kind == "N":
+        lines, bands, notes = (on_categories(items, order) for items in (lines, bands, notes))
+    notes, rooms = _place_notes(notes, points, y, x_kind, low, shown_extremes)
+
     axis = grid_kwargs(False)
     if x_axis_format:
         axis["format"] = x_axis_format
@@ -207,13 +248,16 @@ def extremes_line_chart(
         x_kwargs["sort"] = order
     elif x_kind == "Q":
         x_kwargs["scale"] = alt.Scale(zero=False)
-    x_enc = alt.X(f"{_X}:{x_kind}", title=x_title, axis=alt.Axis(**axis), **x_kwargs)
-    y_enc = alt.Y(
-        f"{y}:Q", title=y_title, axis=value_axis(axis_format, show_value_axis, show_grid),
-        # padding (px): room for the texts of the maximum and the minimum at the edges. Not with 0:
-        # it would extend the axis below 0 (e.g. down to -200)
-        scale=alt.Scale(zero=False, padding=_Y_PADDING) if auto_scale_y else alt.Scale(),
-    )
+    y_scale = _y_scale(lines, bands, notes, rooms, points[y], height) if auto_scale_y else {}
+
+    def x_channel(field: str) -> alt.X:
+        return alt.X(f"{field}:{x_kind}", title=x_title, axis=alt.Axis(**axis), **x_kwargs)
+
+    def y_channel(field: str) -> alt.Y:
+        return alt.Y(f"{field}:Q", title=y_title, scale=alt.Scale(**y_scale),
+                     axis=value_axis(axis_format, show_value_axis, show_grid))
+
+    x_enc, y_enc = x_channel(_X), y_channel(y)
 
     def ramp(field: str) -> alt.Color:
         """Color by level with `palette` or the theme's sequential one (without range: in
@@ -224,7 +268,15 @@ def extremes_line_chart(
     hover = hover_selection(_X)  # nearest: the x closest to the cursor
     click = click_selection(selection_name, x, nearest=True)
     scales = scale_selection(zoom, pan, encodings=["x"]) if continuous else None
-    layers = []
+
+    # 0. Bands and reference lines, below the line; their texts, at the end
+    channels = {"x_channel": x_channel, "y_channel": y_channel, "x_kind": x_kind, "clip": clip}
+    layers, band_texts = ref_band_layers(bands, **channels)
+    rules, line_texts = ref_line_layers(
+        lines, values=points[y], value_format=value_format, date_format=date_format,
+        text_top=band_label_room(bands), **channels,
+    )
+    layers += rules
 
     # 1. Line: one stretch (rule) per pair of consecutive points, colored with the mean of its
     #    ends. mark_line doesn't work: Vega-Lite groups the strokes by the color field, even if it
@@ -295,7 +347,10 @@ def extremes_line_chart(
             .encode(x=x_enc, y=y_enc, text=alt.Text(f"{y}:Q", format=value_format))
         )
 
-    # 6. Invisible layer (one point per x, on top of everything): hover, click and tooltip. Without
+    # 6. Texts of the bands and the reference lines, and the notes
+    layers += band_texts + line_texts + note_layers(notes, rooms=rooms, **channels)
+
+    # 7. Invisible layer (one point per x, on top of everything): hover, click and tooltip. Without
     #    y, all the points sit at half height and the voronoi of nearest becomes vertical strips:
     #    only the distance in x counts.
     x_tooltip = {"format": date_format} if x_kind == "T" else {}
@@ -310,7 +365,8 @@ def extremes_line_chart(
 
     # Fixed domains: the layer of the point under the cursor (filtered by the hover) doesn't force
     # the scales to be recomputed on every movement (core.static_domains)
-    chart = static_domains(alt.layer(*layers), copy=False)
+    fixed = [c for c in ("x", "y", "color", "size") if c != "y" or "domain" not in y_scale]
+    chart = static_domains(alt.layer(*layers), channels=fixed, copy=False)
     return finalize(chart, width=width, height=height, title=title)
 
 
@@ -362,6 +418,78 @@ def _extremes(values: pd.Series) -> tuple[object | None, object | None]:
         return None, None
     high, low = values.idxmax(), values.idxmin()
     return high, (None if low == high else low)
+
+
+def _place_notes(
+    notes: list[Note], points: pd.DataFrame, y: str, x_kind: AxisKind, low: object,
+    shown_extremes: list,
+) -> tuple[list[Note], list[float]]:
+    """
+    The notes and the px already taken next to the point of each one, on the side of its text: the
+    value of an extreme (above the maximum and below the minimum: without `position`, the note goes
+    on that side too) or a jump label. On an extreme, without the ring: its triangle is there.
+    """
+    near = _NOTE_NEAR * (points[y].max() - points[y].min()) if len(points) else 0
+    placed, rooms = [], []
+    for note in notes:
+        index = _point_of(note, points, y, x_kind, near)
+        side, px = None, 0  # where the chart writes the value of the point, and its height
+        if index in shown_extremes:
+            side, px = "bottom" if index == low else "top", _Y_PADDING
+            note = replace(note, position=note.position or side, marker=False)
+        elif index is not None and points.at[index, _LABEL]:
+            side, px = "bottom" if points.at[index, _DIFF] < 0 else "top", _JUMP_PX
+        placed.append(note)
+        rooms.append(px if side == (note.position or "top") else 0)
+    return placed, rooms
+
+
+def _point_of(
+    note: Note, points: pd.DataFrame, y: str, x_kind: AxisKind, near: float,
+) -> object | None:
+    """Index of the point where the note is, with its value at most `near` away. None = none."""
+    try:
+        x = (pd.Timestamp(note.x) if x_kind == "T" else float(note.x) if x_kind == "Q"
+             else note.x)
+        found = points.index[(points[_X] == x) & ((points[y] - float(note.y)).abs() <= near)]
+    except (TypeError, ValueError):  # not a position of these axes: note_layers explains it
+        return None
+    return found[0] if len(found) else None
+
+
+def _y_scale(
+    lines: list[RefLine], bands: list[RefBand], notes: list[Note], rooms: list[float],
+    values: pd.Series, height: int,
+) -> dict:
+    """
+    Arguments of the y scale that fits the data, with a margin above and below for the texts of the
+    extremes. If a note close to an edge or the texts at the top of the chart (those of the vertical
+    bands and lines) need more on one side, with the domain that leaves it there.
+    """
+    heights = [pd.to_numeric(note.y, errors="coerce") for note in notes]
+    drawn = pd.Series([
+        *values, *b.marked_values([line for line in lines if line.axis == "y"], bands), *heights,
+    ], dtype=float).dropna()
+    rows = sum(line.axis == "x" and bool(line.label or line.show_value) for line in lines)
+    top_texts = band_label_room(bands) + rows * _TEXT_ROW
+    low, high = (drawn.min(), drawn.max()) if len(drawn) else (0.0, 0.0)
+    above = below = _Y_PADDING
+    size = height - _AXIS_PX - top_texts
+    if high > low:
+        for _ in range(3):  # the margins of one side change the px of the other: it converges
+            unit = (high - low) / max(size - above - below, 1)  # value of a px
+            for note, room, value in zip(notes, rooms, heights):
+                need, side = room + note_size(note, "y"), note.position or "top"
+                if side == "top" and pd.notna(value):
+                    above = max(above, need - (high - value) / unit)
+                elif side == "bottom" and pd.notna(value):
+                    below = max(below, need - (value - low) / unit)
+            above, below = (min(px, _MAX_Y_MARGIN * size) for px in (above, below))
+    if high == low or (above == below == _Y_PADDING and not top_texts):
+        # padding (px). Not with 0: it would extend the axis below 0 (e.g. down to -200)
+        return {"zero": False, "padding": _Y_PADDING}
+    unit = (high - low) / max(size - above - below, 1)
+    return {"domain": [low - below * unit, high + (above + top_texts) * unit], "nice": True}
 
 
 def _segments(data: pd.DataFrame, y: str) -> pd.DataFrame:

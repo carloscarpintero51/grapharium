@@ -340,3 +340,160 @@ def test_params_survive_streamlit_renaming(kwargs):
     cited = set(re.findall(r'"param": "([^"]+)"', json.dumps(spec)))
     assert cited and cited <= names
     vlc.vegalite_to_vega(spec)
+
+
+# ---------- Reference lines, bands and notes ----------
+
+SIZE = {"width": 600, "height": 400}
+RANKS = pd.DataFrame([  # five series in four years that swap their ranks
+    (year, name, (i + year) % 5 + 1) for year in range(2020, 2024) for i, name in enumerate("ABCDE")
+], columns=["year", "team", "rank"])
+SEASONS = RANKS.assign(year=RANKS["year"].map({2020: "Q3", 2021: "Q4", 2022: "Q1", 2023: "Q2"}))
+
+
+def _bands(chart) -> list[tuple[float, float, float, float]]:
+    """(left, top, right, bottom) of each band in the drawing."""
+    found = re.findall(r'd="M([-\d.]+),([-\d.]+)h([-\d.]+)v([-\d.]+)h[^>]*opacity="0.15"',
+                       vlc.vegalite_to_svg(chart.to_dict()))
+    return [(float(x), float(y), float(x) + float(w), float(y) + float(h)) for x, y, w, h in found]
+
+
+def _annotations(chart, column: str, mark: str) -> list[tuple[dict, dict]]:
+    """(first row, mark) of the layers of the annotations with that column."""
+    spec = chart.to_dict()
+    return [(_data(spec, layer).iloc[0].to_dict(), layer["mark"]) for layer in _layers(spec, mark)
+            if column in _data(spec, layer)]
+
+
+@pytest.mark.parametrize("df", [RANKS, SEASONS])
+@pytest.mark.parametrize("kwargs", [
+    {}, {"zoom": True, "pan": True, "end_labels": "both"},
+    {"highlight": ["A"], "icons": {"A": "star"}},
+    {"show_points": False, "show_legend": True, "max_rank": 3},
+])
+def test_annotations_build_and_compile(df, kwargs):
+    first, second = df["year"].unique()[:2].tolist()
+    chart = gph.bump_chart(
+        df, **KW, **kwargs,
+        ref_lines=[gph.RefLine(2.5, label="Top 2"), gph.RefLine("mean", series="A", label="Mean"),
+                   gph.RefLine(second, axis="x", label="Event", show_value=True)],
+        ref_bands=[gph.RefBand(1, 2, label="Podium"), {"start": first, "end": second, "axis": "x"}],
+        notes=[gph.Note("n", first, 1, series="A"), {"text": "m", "x": second, "y": 2}],
+    )
+    vlc.vegalite_to_vega(chart.to_dict())
+    spec = chart.to_dict()
+    assert [layer["mark"]["type"] for layer in spec["layer"][:5]] == ["rect", "rect", *["rule"] * 3]
+    assert _selectors(spec)["mark"]["opacity"] == 0
+
+
+@pytest.mark.parametrize(("limits", "rows"), [
+    ((1, 3), (0, 3)), ((3, 1), (0, 3)), ((2, 2), (1, 2)), ((4, None), (3, 5)), ((None, 2), (0, 2)),
+    ((4, 99), (3, 5)),
+])
+def test_band_over_ranks_includes_them_whole(limits, rows):
+    (left, top, right, bottom), = _bands(gph.bump_chart(
+        RANKS, **KW, **SIZE, ref_bands=[gph.RefBand(*limits)]))
+    assert (left, right) == (0, 600)
+    assert [top / 80, bottom / 80] == pytest.approx(rows)
+
+
+@pytest.mark.parametrize("zoom", [False, True])
+def test_band_over_categories_includes_them_whole(zoom):
+    def span(*limits):
+        chart = gph.bump_chart(SEASONS, **KW, **SIZE, zoom=zoom, end_labels=None,
+                               ref_bands=[gph.RefBand(*limits, axis="x")])
+        (left, top, right, bottom), = _bands(chart)
+        assert (top, bottom) == (0, 400)
+        return [left / 600, right / 600]
+
+    assert span("Q4", "Q1") == pytest.approx([1 / 6, 5 / 6], abs=0.02)
+    assert span("Q3", "Q3") == pytest.approx([0, 1 / 6], abs=0.02)
+    assert span("Q1") == pytest.approx([1 / 2, 1], abs=0.02)
+    assert span("Q2", "Q3") == span("Q3") == [0, 1]  # all of them, up to the edges
+
+
+def test_band_over_numbers_goes_from_one_to_the_other():
+    (left, _, right, _), = _bands(gph.bump_chart(RANKS, **KW, **SIZE, ref_bands=[
+        gph.RefBand(2021, 2022, axis="x")]))
+    assert [left / 600, right / 600] == pytest.approx([1 / 3, 2 / 3], abs=0.02)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ref_bands": [gph.RefBand(4, 5)]}, {"ref_lines": [gph.RefLine(4.5, label="L")]},
+    {"notes": [gph.Note("n", "Q3", 5)]}, {"notes": [gph.Note("n", "Q9", 1)]},
+    {"ref_bands": [gph.RefBand("Q9", axis="x")]}, {"ref_lines": [gph.RefLine("Q9", axis="x")]},
+])
+def test_annotations_outside_the_chart_are_not_drawn(kwargs):
+    chart = gph.bump_chart(SEASONS, **KW, max_rank=3, **kwargs)
+    assert chart.to_dict() == gph.bump_chart(SEASONS, **KW, max_rank=3).to_dict()
+
+
+def test_ref_line_of_a_series():
+    def line(series, **kwargs):
+        chart = gph.bump_chart(RANKS, **KW, **kwargs, ref_lines=[
+            gph.RefLine("mean", series=series, show_value=True)])
+        (row, mark), = _annotations(chart, "_gph_ref", "rule")
+        return row["_gph_ref"], row["_gph_ref_text"], mark["color"]
+
+    ranks = RANKS[RANKS["team"] == "A"]["rank"]
+    value, text, color = line("A")
+    assert value == ranks.mean() and text == f"{ranks.mean():g}"
+    assert color == gph.core.theme.scale_color("A").to_dict()
+    assert line("A", highlight=["B"])[2] == gph.core.theme.NEUTRAL  # a gray line
+
+
+@pytest.mark.parametrize(("df", "period", "text"), [
+    (RANKS, 2021, "Event: 2021"), (SEASONS, "Q4", "Event: Q4"),
+    (RANKS.assign(year=pd.to_datetime(RANKS["year"].astype(str))), "2021-01-01", "Event: 2021"),
+])
+def test_text_of_a_vertical_line_writes_its_period(df, period, text):
+    chart = gph.bump_chart(df, **KW, ref_lines=[
+        gph.RefLine(period, axis="x", label="Event", show_value=True)])
+    (row, _), = _annotations(chart, "_gph_ref", "text")
+    assert row["_gph_ref_text"] == text
+
+
+def test_ring_of_a_note_goes_around_the_marker():
+    def ring(**kwargs):
+        chart = gph.bump_chart(RANKS, **KW, notes=[gph.Note("n", 2020, 1)], **kwargs)
+        return [mark["size"] for _, mark in _annotations(chart, "_gph_note_x", "point")]
+
+    assert ring()[0] > 70 and ring(point_size=200)[0] > 200
+    assert ring(show_points=False)[0] < 70
+    first = RANKS[(RANKS["year"] == 2020) & (RANKS["rank"] == 1)]["team"].iloc[0]
+    assert ring(icons={first: "star"}) == []  # the icon takes its place
+
+
+def test_texts_of_the_horizontal_ones_leave_the_first_and_last_points():
+    chart = gph.bump_chart(RANKS, **KW, ref_bands=[gph.RefBand(1, 2, label="Podium")],
+                           ref_lines=[gph.RefLine(3.5, label="Cut")])
+    (_, band), = _annotations(chart, "_gph_band_start", "text")
+    (_, line), = _annotations(chart, "_gph_ref", "text")
+    assert band["x"] == 0 and band["dx"] > 12
+    assert line["x"] == "width" and line["dx"] < -12
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ref_bands": [gph.RefBand()]}, {"ref_bands": [gph.RefBand("top", "low")]},
+    {"ref_bands": [gph.RefBand(1, 2, series="Z")]}, {"notes": [gph.Note("n", 2020, "first")]},
+    {"notes": [gph.Note("n", "soon", 1)]}, {"ref_lines": [gph.RefLine("mean", series="Z")]},
+])
+def test_annotation_errors(kwargs):
+    with pytest.raises(ValueError, match="RefBand|Note|RefLine"):
+        gph.bump_chart(RANKS, **KW, **kwargs)
+
+
+def test_annotations_with_empty_data():
+    chart = gph.bump_chart(RANKS.iloc[:0], **KW, ref_bands=[gph.RefBand(1, 1, label="First")],
+                           ref_lines=[gph.RefLine("mean")], notes=[gph.Note("n", 2020, 1)])
+    vlc.vegalite_to_vega(chart.to_dict())
+
+
+def test_legend_stays_with_annotations():
+    spec = gph.bump_chart(RANKS, **KW, show_legend=True, ref_bands=[gph.RefBand(1, 2)],
+                          notes=[gph.Note("n", 2020, 1, series="A")]).to_dict()
+    # Vega-Lite only makes the legend of the first layer with color interactive
+    first = next(layer for layer in spec["layer"] if "color" in layer.get("encoding", {}))
+    assert first["mark"]["type"] == "line"
+    assert set(_params(spec)) == set(_params(gph.bump_chart(RANKS, **KW,
+                                                            show_legend=True).to_dict()))
