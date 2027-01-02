@@ -14,14 +14,15 @@ bar_chart.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import altair as alt
 import numpy as np
 import pandas as pd
 
-from grapharium.core import ChartWidth, Orientation, ValueFormat
+from grapharium.core import ChartWidth, Note, Orientation, RefBand, RefLine, ValueFormat, as_list
+from grapharium.core.reference import REF_STATS
 from grapharium.ranking.bar import BarStyle, SignColors, bar_chart
 
 # Columns of the table bar_chart receives. "feature" is the key of the click event; the name of
@@ -76,6 +77,9 @@ def feature_importance_chart(
     show_labels: bool = False,
     max_labels: int | None = None,
     orientation: Orientation = "horizontal",
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Importance of the variables of a model, from the most to the least important.
@@ -152,6 +156,14 @@ def feature_importance_chart(
     show_labels : writes the value at the end of each bar (after the error, if any).
     max_labels : with show_labels, labels only the n bars with the highest |value|.
     orientation : "horizontal" (default: long variable names) or "vertical".
+    ref_lines : reference lines on the value axis (list of core.RefLine or dicts with its
+        fields): a fixed value (e.g. the lowest importance worth keeping) or a statistic ("mean",
+        "median", "min", "max") of all the variables, also those left out by top_n. With
+        `normalize` the values are shares (0.05 = 5%). See bar_chart.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields), of
+        values (axis="y", the default) or of variables by name (axis="x"). See bar_chart.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        name of the variable in `x` and the value in `y`. See bar_chart.
 
     Order: from highest to lowest importance. With signed coefficients (and with bare values that
     include negatives), by the absolute value: a -2 weighs more than a +1. Permutation importance
@@ -174,6 +186,8 @@ def feature_importance_chart(
             table["value"] /= total
             table[_ERROR] /= total
         label = _SHARE_LABEL
+
+    lines = _resolve_stats(as_list(ref_lines, RefLine), table["value"])
 
     key = table["value"].abs() if signed else table["value"]
     table = table.loc[key.sort_values(ascending=False, kind="stable").index]
@@ -202,8 +216,17 @@ def feature_importance_chart(
         selection_name=selection_name, error=_ERROR if has_error else None,
         sign_colors=sign_colors if has_negatives else None, style=style,
         point_size=point_size, category_gap=category_gap, show_labels=show_labels,
-        max_labels=max_labels, orientation=orientation,
+        max_labels=max_labels, orientation=orientation, ref_lines=lines, ref_bands=ref_bands,
+        notes=notes,
     )
+
+
+def _resolve_stats(lines: list[RefLine], values: pd.Series) -> list[RefLine]:
+    """The lines with their statistics already computed over all the variables: bar_chart only
+    receives the rows shown, and maybe the sum of the rest. Without data they aren't drawn."""
+    found = [replace(line, value=float(getattr(values, line.value)()))
+             if isinstance(line.value, str) and line.value in REF_STATS else line for line in lines]
+    return [line for line in found if pd.notna(line.value)]
 
 
 def _extract(importances: Any, class_label: str | int | bool | None) -> _Importance:

@@ -1,8 +1,11 @@
 """Smoke tests for target_bar_chart."""
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
+import vl_convert as vlc
 
 import grapharium as gph
 from grapharium.core import theme
@@ -276,3 +279,115 @@ def test_compiles_in_vega_lite(orientation):
     vlc = pytest.importorskip("vl_convert")
     vlc.vegalite_to_vega(gph.target_bar_chart(DF, orientation=orientation,
                                               selection_name="sel", **KW).to_dict())
+
+
+# ---------- Reference lines, bands and notes (also in test_annotations_bars.py) ----------
+
+SIZE = {"width": 600, "height": 400}
+ORIENTATIONS = ["horizontal", "vertical"]
+
+
+def _texts(chart) -> dict[str, tuple[float, float]]:
+    """Position of each text of the drawing."""
+    found = re.findall(r'<text[^>]*transform="translate\(([-\d.]+),([-\d.]+)\)[^>]*>(.*?)</text>',
+                       vlc.vegalite_to_svg(chart.to_dict()))
+    return {re.sub("<[^>]*>", "", text): (float(x), float(y)) for x, y, text in found}
+
+
+def _note_data(chart, mark: str) -> list[dict]:
+    """Row and mark of each layer of the notes with that type of mark."""
+    spec = chart.to_dict()
+    rows = [(spec["datasets"][layer.get("data", spec.get("data"))["name"]], layer["mark"])
+            for layer in spec["layer"] if layer["mark"]["type"] == mark]
+    return [data[0] | {"mark": mark} for data, mark in rows if data and "_gph_note_x" in data[0]]
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("show_labels", [True, False])
+def test_note_before_the_end_goes_past_the_label(orientation, show_labels):
+    """Food: 451 of 520. The ring stays at 451 and the text goes beyond the target and the label."""
+    chart = gph.target_bar_chart(DF, **KW, **SIZE, orientation=orientation, show_labels=show_labels,
+                                 value_format=",.0f", notes=[gph.Note("Cooking", "Food", 451)])
+    field = "_gph_note_x" if orientation == "horizontal" else "_gph_note_y"
+    ring, = _note_data(chart, "point")
+    text, = _note_data(chart, "text")
+    assert ring[field] == 451 and text[field] == 520 and text["_gph_annotation_text"] == "Cooking"
+    at = _texts(chart)
+    if show_labels and orientation == "horizontal":
+        assert at["Cooking"][0] > at["451 / 520 · 87%"][0] + 5 * len("451 / 520 · 87%")
+    elif show_labels:
+        assert at["Cooking"][1] < at["451/52087%"][1] - 10
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+def test_note_with_a_position_stays_at_its_point(orientation):
+    chart = gph.target_bar_chart(DF, **KW, orientation=orientation,
+                                 notes=[gph.Note("n", "Food", 200, position="left")])
+    field = "_gph_note_x" if orientation == "horizontal" else "_gph_note_y"
+    text, = _note_data(chart, "text")
+    assert text[field] == 200 and text["mark"]["dx"] == -10
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+def test_note_of_a_negative_bar_goes_past_its_target(orientation):
+    df = pd.DataFrame({"category": ["a", "b"], "value": [100.0, -40.0], "target": [90.0, -80.0]})
+    chart = gph.target_bar_chart(df, **SIZE, orientation=orientation,
+                                 notes=[gph.Note("Worst", "b", -40)])
+    field = "_gph_note_x" if orientation == "horizontal" else "_gph_note_y"
+    assert _note_data(chart, "point")[0][field] == -40
+    assert _note_data(chart, "text")[0][field] == -80
+    x, y = _texts(chart)["Worst"]
+    assert y <= 400 if orientation == "vertical" else x - 6 * len("Worst") >= 0
+
+
+def test_note_before_the_end_without_ring():
+    chart = gph.target_bar_chart(DF, **KW, notes=[gph.Note("n", "Food", 451, marker=False)])
+    assert not _note_data(chart, "point") and len(_note_data(chart, "text")) == 1
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("show_labels", [True, False])
+@pytest.mark.parametrize("options", [{}, {"distance": 40}])
+def test_notes_fit_in_the_data_area(orientation, show_labels, options):
+    df = pd.DataFrame({"category": ["a", "b"], "value": [100.0, -40.0], "target": [90.0, np.nan]})
+    notes = [gph.Note("Best of all", "a", 100, **options), gph.Note("Worst", "b", -40, **options)]
+    at = _texts(gph.target_bar_chart(df, **SIZE, orientation=orientation, show_labels=show_labels,
+                                     notes=notes))
+    (x1, y1), (x2, y2) = at["Best of all"], at["Worst"]
+    if orientation == "vertical":
+        assert y1 >= 10 and y2 <= 400
+    else:
+        assert x1 + 6 * len("Best of all") <= 600 and x2 - 6 * len("Worst") >= 0
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("show_labels", [True, False])
+def test_axis_reaches_the_lines_and_bands_beyond_the_bars(orientation, show_labels):
+    chart = gph.target_bar_chart(
+        DF, **KW, **SIZE, orientation=orientation, show_labels=show_labels,
+        ref_lines=[gph.RefLine(900, label="Cap")],
+        ref_bands=[gph.RefBand(-200, None, label="All")],
+    )
+    x, y = _texts(chart)["Cap"]  # next to its line
+    assert (0 < x <= 610 and y < 0) if orientation == "horizontal" else (0 < y < 400 and x > 600)
+    spec = chart.to_dict()
+    strip = pd.DataFrame(spec["datasets"][spec["layer"][-1]["data"]["name"]])
+    assert strip["_gph_ymin"].iloc[0] == -200 and strip["_gph_ymax"].iloc[0] >= 900
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("values", [[100.0, -40.0], [-100.0, -40.0]])
+def test_labels_fit_with_negative_values(orientation, values):
+    df = pd.DataFrame({"category": ["a", "b"], "value": values,
+                       "target": [values[0] * 0.9, -80.0]})
+    at = _texts(gph.target_bar_chart(df, width=400, height=300, orientation=orientation,
+                                     value_format=",.0f"))
+    for text, (x, y) in at.items():
+        if "%" in text:
+            assert y >= 0 if orientation == "vertical" else x + 5.5 * len(text) <= 400
+
+
+def test_annotations_do_not_change_the_rest():
+    plain = gph.target_bar_chart(DF, **KW).to_dict()
+    empty = gph.target_bar_chart(DF, **KW, ref_lines=[], ref_bands=None, notes=[]).to_dict()
+    assert plain == empty

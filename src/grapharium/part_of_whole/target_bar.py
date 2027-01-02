@@ -6,9 +6,14 @@ sales goal...), a thin bar above shows the value reached and a vertical mark poi
 the target is (`target_style` chooses whether the target is drawn with the bar, with the mark
 or with both). The thin bar is colored when it goes over the target: red if exceeding it is
 bad (a limit) or green if it is good (a goal).
+
+Layers, from bottom to top: bands, target bars, value bars, target marks, reference lines, labels,
+notes and an invisible hover strip, which carries the hover, the click and the tooltip.
 """
 
 import json
+from collections.abc import Sequence
+from dataclasses import replace
 from typing import Literal
 
 import altair as alt
@@ -17,14 +22,20 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
+    RefBand,
+    RefLine,
     ValueFormat,
     add_params,
     approx_text_len,
+    as_list,
     build_tooltip,
     click_selection,
     finalize,
     hover_selection,
+    note_size,
+    on_categories,
 )
 from grapharium.core import theme
 from grapharium.core.legend import LegendPosition, check_legend_position
@@ -97,6 +108,9 @@ def target_bar_chart(
     orientation: Orientation = "horizontal",
     below_color: str | None = None,
     over_color: str | None = None,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Bars against a target: for each category, the value reached versus a limit or a goal, and
@@ -194,6 +208,21 @@ def target_bar_chart(
         works best.
     over_color : same when it is exceeded. None = red with over_target="bad" and green with
         "good".
+    ref_lines : reference lines on the value axis, common to all the categories (list of
+        core.RefLine or dicts with its fields): a fixed value or a statistic ("mean", "median",
+        "min", "max") of the values reached, not of the targets. They always go on the value axis
+        (vertical in horizontal charts), whatever RefLine.axis is, over the bars and with their text
+        outside the data area. RefLine.series is not available: there are no series. See
+        core.RefLine.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields):
+        of values (axis="y", the default) or of categories (axis="x", e.g. the fixed expenses),
+        whatever the orientation. A band on a category that isn't in the chart isn't drawn.
+        Their text goes outside the data area. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        category in `x` and the value in `y`, whatever the orientation. Without `position`, the text
+        goes past the farther end of the two bars, after the label, and the ring stays at its point.
+        Two notes on the same bar need a `position`, or their texts overlap. A note on a category
+        that isn't in the chart isn't drawn. See core.Note.
     """
     check_legend_position("target_bar_chart", legend_position)
     b.check_radius("target_bar_chart", corner_radius)
@@ -221,27 +250,71 @@ def target_bar_chart(
     data = _prepare(df, x, y, target, over_target, below_label, over_label, date_format)
     order = data[x].tolist()
 
-    low = min(data[_VALUE].min(), 0.0) if len(data) else 0.0
-    high = max(data[_LABEL_AT].max(), 0.0) if len(data) else 0.0
-    data[b.YMIN] = float(low)
+    marked = b.marked_values(ref_lines, ref_bands)
+    lowest = data[[_VALUE, _TARGET]].min(axis=1).clip(upper=0)  # farther end of the negative bars
+    low = min(lowest.min() if len(data) else 0.0, 0.0, *marked)
+    high = max(data[_LABEL_AT].max() if len(data) else 0.0, 0.0, *marked)
     label_parts_shown = parts if show_labels else []
+    if not show_labels:
+        label_px = [0.0] * len(data)
+    elif orientation == "horizontal":
+        label_px = _label_px(data, parts, value_format, percent_format)
+    else:
+        label_px = [_label_lines(parts) * _LINE_PX + 8.0] * len(data)
+    bar_notes = b.bar_notes(
+        _notes_past_the_end(
+            on_categories(as_list(notes, Note), order, b.category_label(df[x], date_format)),
+            {name: ends for name, *ends in zip(order, lowest, data[_LABEL_AT])}),
+        df, x, order, orientation, date_format, (low, high),
+        labels={name: [(at, px)] for name, at, px in zip(order, data[_LABEL_AT], label_px)},
+    )
+    low, high = bar_notes.extent
+    data[b.YMIN] = float(low)
+    # The notes beyond the end of the bars need room like the labels: (value, px)
+    value_axis, beyond = ("x", "right") if orientation == "horizontal" else ("y", "top")
+    ends = [(float(note.y), room + note_size(note, value_axis))
+            for note, room in zip(bar_notes.notes, bar_notes.rooms) if note.position == beyond]
+    # The notes of the negative bars shorten the range of the scale; the positive side has its room
+    # in the domain
+    scale = b.label_scale(orientation, notes=replace(bar_notes, high=[]))
     # Room for the labels at the end of the value axis. In horizontal charts it depends on the real
     # width, which only the browser knows (and in Streamlit it may not be `width`): Vega computes
     # it with an expression over the `width` signal.
     room_expr = None
     if orientation == "horizontal":
-        room_expr = _label_room_expr(data, float(high), label_parts_shown,
-                                     value_format, percent_format)
+        room_expr = _label_room_expr(data, float(high), label_parts_shown, value_format,
+                                     percent_format, ends, float(low),
+                                     scale.rangeMin.expr if scale else None)
     if room_expr:
         # The hover strip goes beyond any possible domain (and is clipped to the data area), to also
         # cover the label zone.
-        data[b.YMAX] = float(high) / (1 - _MAX_LABEL_FRACTION) * 2
+        data[b.YMAX] = float(low) + float(high - low) / (1 - _MAX_LABEL_FRACTION) * 2
     else:
-        data[b.YMAX] = _label_room(float(high), label_parts_shown, orientation, height)
+        data[b.YMAX] = _label_room(float(high), label_parts_shown, orientation, height, ends,
+                                   float(low), max((px for px, _ in bar_notes.low), default=0))
     if tooltip_fields:
         data = b.merge_tooltip_fields(data, df, x, tooltip_fields, date_format)
 
-    category = b.category_encoding(x, order, x_title, orientation, gap)
+    if ends and low < 0 and orientation == "vertical":
+        # A rounded domain would grow on the negative side and take the room of the notes
+        scale = scale or alt.Scale()
+        scale.nice = False
+    if room_expr:
+        scale = scale or alt.Scale()
+        scale.domainMax = alt.ExprRef(room_expr)
+
+    def value_enc(field: str) -> alt.X | alt.Y:
+        return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
+                                show_axis=show_value_axis, show_grid=show_grid)
+
+    marks = b.annotations(
+        "target_bar_chart", df, x, order,
+        lambda field: b.category_encoding(field, order, x_title, orientation, gap, True),
+        value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
+        values=data[_VALUE], value_format=value_format, date_format=date_format, gap=gap,
+    )
+
+    category = b.category_encoding(x, order, x_title, orientation, gap, marks.fix_order)
     hover = hover_selection(x, nearest=False)  # nearest doesn't apply to bars
     click = click_selection(selection_name, x)
     legend = (
@@ -249,13 +322,15 @@ def target_bar_chart(
         if legend_highlight and show_legend else None
     )
     opacity = b.bar_opacity(hover, click, legend)
+    offset = marks.legend_offset(legend_position)
     color = alt.Color(
         f"{_STATUS}:N", title=None,
         scale=alt.Scale(
             domain=[below_label, over_label],
             range=status_colors,
         ),
-        legend=(alt.Legend(orient=legend_position, symbolType="circle")
+        legend=(alt.Legend(orient=legend_position, symbolType="circle",
+                           **({} if offset is None else {"offset": offset}))
                 if show_legend else None),
     )
     # Thickness of the marks on the category axis ("height" in horizontal charts)
@@ -266,14 +341,9 @@ def target_bar_chart(
 
     # 1. Background bar: from 0 to the target, dimmed. It carries the value axis (if it isn't
     # drawn, the target mark carries it: same field).
-    value_axis = b.value_encoding(
-        _TARGET, y_title, axis_format, orientation,
-        scale=alt.Scale(domainMax=alt.ExprRef(room_expr)) if room_expr else None,
-        show_axis=show_value_axis, show_grid=show_grid,
-    )
     track = alt.Chart(data).encode(
         opacity=b.bar_opacity(hover, click, legend, full=_TRACK_OPACITY),
-        **encode(value_axis),
+        **encode(value_enc(_TARGET)),
     )
     track_pos, track_neg = _rounded_ends(track, _TARGET, orientation, corner_radius,
                                          color=theme.NEUTRAL,
@@ -287,12 +357,13 @@ def target_bar_chart(
         color=theme.NEUTRAL, thickness=_TICK_THICKNESS, **{size: {"band": track_size}},
     ).encode(
         opacity=opacity,
-        **encode(value_axis if target_style == "line" else f"{_TARGET}:Q"),
+        **encode(value_enc(_TARGET) if target_style == "line" else f"{_TARGET}:Q"),
     )
-    layers = [track_pos, track_neg] if target_style != "line" else []
+    layers = [*marks.bands, *([track_pos, track_neg] if target_style != "line" else [])]
     layers += [add_params(bar_pos, legend), bar_neg]
     if target_style != "bar":
         layers.append(tick)
+    layers += marks.rules
 
     if show_labels:
         # Text composed with Vega's format(): same d3 formats as the tooltip. In the color of its
@@ -312,6 +383,7 @@ def target_bar_chart(
                 **position,
             ).encode(color=color, opacity=opacity, **encode(f"{_LABEL_AT}:Q"))
         )
+    layers += marks.texts + marks.notes
 
     tooltip = build_tooltip([
         alt.Tooltip(f"{x}:N", title=x_title or x),
@@ -356,6 +428,24 @@ def _prepare(
     data[_STATUS] = np.where(over, over_label, below_label)
     data[_LABEL_AT] = data[[_VALUE, _TARGET]].max(axis=1).clip(lower=0)
     return data
+
+
+def _notes_past_the_end(notes: list[Note], ends: dict[str, list[float]]) -> list[Note]:
+    """
+    The notes without `position` before the farther end of their bars, in two: the ring at its point
+    and the text at that end. Next to its point, the text would be over the target mark and the
+    label. ends : {category: [negative end, positive end]}.
+    """
+    split = []
+    for note in notes:
+        value = pd.to_numeric(note.y, errors="coerce")
+        end = ends[note.x][int(value >= 0)]
+        if note.position is None and abs(value) < abs(end):
+            if note.marker:
+                split.append(replace(note, text="", distance=0))
+            note = replace(note, y=end, marker=False)
+        split.append(note)
+    return split
 
 
 def _rounded_ends(
@@ -419,21 +509,45 @@ def _label_lines(parts: list[str]) -> int:
 
 def _label_room(
     high: float, parts: list[str], orientation: Orientation, height: int,
+    notes: Sequence[tuple[float, float]] = (), low: float = 0.0, low_px: float = 0.0,
 ) -> float:
     """
     End of the value axis in vertical charts, with room above the tallest bar for its label. It
     is applied to the invisible hover strip, which is part of the axis domain.
 
     The text measures pixels and the axis data units: if the label takes a fraction f of the
-    height, the axis must reach high / (1 - f). The height is fixed (`height`) and the label
+    height, the axis must reach high / (1 - f), measured from its other end (`low`). The height is
+    fixed (`height`) and the label
     measures the same in all the bars (its lines), so Python is enough. Horizontal charts use
     _label_room_expr.
+
+    notes : (value, px) of those that go above their point: they need room like the labels.
+    low : lowest value of the axis. low_px : px of the height taken by the notes below it.
     """
-    if not parts or high <= 0 or orientation != "vertical":
+    if orientation != "vertical":
         return high
-    text_px = _label_lines(parts) * _LINE_PX + 8
-    fraction = min(text_px / max(height, 1), _MAX_LABEL_FRACTION)
-    return high / (1 - fraction)
+    texts = [(high, _label_lines(parts) * _LINE_PX + 8)] if parts else []
+    size = max(height - low_px, 1)
+    return max([high, *(low + (at - low) / (1 - min(px / size, _MAX_LABEL_FRACTION))
+                        for at, px in [*texts, *notes])])
+
+
+def _label_px(
+    data: pd.DataFrame, parts: list[str], value_format: str, percent_format: str,
+) -> list[float]:
+    """Estimated width (px) of the label of each row in horizontal charts, with its margin."""
+    fields = {
+        "value": (_VALUE, value_format),
+        "target": (_TARGET, value_format),
+        "percent": (_PCT, percent_format),
+    }
+    widths = []
+    for _, row in data.iterrows():
+        present = [p for p in parts if pd.notna(row[fields[p][0]])]
+        chars = sum(approx_text_len(float(row[fields[p][0]]), fields[p][1])
+                    for p in present) + 3 * max(len(present) - 1, 0)  # separators
+        widths.append(chars * _CHAR_PX + 10)
+    return widths
 
 
 def _label_room_expr(
@@ -442,35 +556,36 @@ def _label_room_expr(
     parts: list[str],
     value_format: str,
     percent_format: str,
+    notes: Sequence[tuple[float, float]] = (),
+    low: float = 0.0,
+    low_px: str | None = None,
 ) -> str | None:
     """
     Vega expression with the end of the value axis in horizontal charts, with room for the label
-    of each bar. None = not needed (no labels or no values > 0).
+    of each bar and for the `notes`, as (value, px), on the right of their point. None = not needed
+    (no texts or no values).
 
-    Each row needs the axis to reach end / (1 - text / width): its label takes `text` px of the
-    `width` of the data area, which is read from Vega's `width` signal (the real width: with
-    width="container" or in Streamlit it isn't known when the spec is built). The axis takes the
-    maximum of all the rows. Only those that can win are included: a row with a lower end and a
-    label no longer than another one never needs more axis.
+    Each row needs the axis to reach end / (1 - text / width), measured from `low`: its label takes
+    `text` px of the `width` of the data area, which is read from Vega's `width` signal (the real
+    width: with width="container" or in Streamlit it isn't known when the spec is built). The axis
+    takes the maximum of all the rows. Only those that can win are included: a row with a lower end
+    and a label no longer than another one never needs more axis.
+
+    low : lowest value of the axis. low_px : Vega expression with the px of the width taken by the
+        notes before it. None = nothing.
     """
-    if not parts or high <= 0 or not len(data):
-        return None
-    fields = {
-        "value": (_VALUE, value_format),
-        "target": (_TARGET, value_format),
-        "percent": (_PCT, percent_format),
-    }
-    rows = []
-    for _, row in data.iterrows():
-        present = [p for p in parts if pd.notna(row[fields[p][0]])]
-        chars = sum(approx_text_len(float(row[fields[p][0]]), fields[p][1])
-                    for p in present) + 3 * max(len(present) - 1, 0)  # separators
-        rows.append((float(row[_LABEL_AT]), chars * _CHAR_PX + 10))
+    size = f"width - {low_px}" if low_px else "width"
+    rows = list(notes)
+    if parts:
+        rows += zip(data[_LABEL_AT].astype(float),
+                    _label_px(data, parts, value_format, percent_format))
 
     terms, longest = [], 0.0
     for at, text_px in sorted(rows, key=lambda r: (-r[0], -r[1])):
-        if at > 0 and text_px > longest:
+        if at > low and text_px > longest:
             longest = text_px
-            terms.append(f"{at:.6g} / (1 - min({text_px:.4g} / max(width, 1), "
+            terms.append(f"{at - low:.6g} / (1 - min({text_px:.4g} / max({size}, 1), "
                          f"{_MAX_LABEL_FRACTION}))")
-    return f"max({high:.6g}, {', '.join(terms)})" if terms else None
+    if not terms:
+        return None
+    return (f"{low:.6g} + " if low else "") + f"max({high - low:.6g}, {', '.join(terms)})"

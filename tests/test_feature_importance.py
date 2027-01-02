@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+import vl_convert as vlc
 
 import grapharium as gph
 
@@ -264,3 +265,60 @@ def test_compiles_in_vega_lite(kwargs):
         vlc.vegalite_to_vega(
             gph.feature_importance_chart(importances, names, **kwargs).to_dict(),
         )
+
+
+# ---------- Reference lines, bands and notes ----------
+
+def _annotation_rows(chart, column: str, mark: str) -> list[dict]:
+    spec = chart.to_dict()
+    data = [spec["datasets"][layer.get("data", spec.get("data"))["name"]]
+            for layer in spec["layer"] if layer["mark"]["type"] == mark]
+    return [rows[0] for rows in data if rows and column in rows[0]]
+
+
+def _lines(chart) -> list[float]:
+    return [row["_gph_ref"] for row in _annotation_rows(chart, "_gph_ref", "rule")]
+
+
+STATS = [gph.RefLine(stat) for stat in ("mean", "median", "min", "max")]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {}, {"top_n": 2}, {"top_n": 2, "others": True}, {"orientation": "vertical"},
+    {"style": "lollipop"},
+])
+def test_statistics_are_of_all_the_features(kwargs):
+    chart = gph.feature_importance_chart(_tree(IMPORTANCE), NAMES, ref_lines=STATS, **kwargs)
+    assert _lines(chart) == pytest.approx([0.2, 0.2, 0.05, 0.4])
+
+
+def test_statistics_follow_the_units_of_the_chart():
+    mean = [{"value": "mean"}, {"value": 0.1}]
+    model = _linear(COEF)
+    assert _lines(gph.feature_importance_chart(model, ref_lines=mean)) == pytest.approx(
+        [COEF.mean(), 0.1])
+    assert _lines(gph.feature_importance_chart(model, absolute=True, ref_lines=mean)) == (
+        pytest.approx([np.abs(COEF).mean(), 0.1]))
+    assert _lines(gph.feature_importance_chart(_tree(IMPORTANCE * 7), NAMES, normalize=True,
+                                               ref_lines=mean)) == pytest.approx([0.2, 0.1])
+    assert mean == [{"value": "mean"}, {"value": 0.1}]
+
+
+@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
+def test_bands_and_notes_use_the_name_of_the_feature(orientation):
+    chart = gph.feature_importance_chart(
+        _tree(IMPORTANCE), NAMES, top_n=3, others=True, orientation=orientation,
+        ref_bands=[gph.RefBand("income", "debt", axis="x", label="Top"), gph.RefBand(0, 0.05)],
+        notes=[gph.Note("n", "debt", 0.25), gph.Note("hidden", "tenure", 0.05),
+               gph.Note("rest", "Other (2 features)", 0.15)],
+    )
+    vlc.vegalite_to_vega(chart.to_dict())
+    assert len(_annotation_rows(chart, "_gph_band_start", "rect")) == 2
+    texts = [row["_gph_annotation_text"] for row in _annotation_rows(chart, "_gph_note_x", "text")]
+    assert texts == ["n", "rest"]  # tenure is left out by top_n
+
+
+def test_line_of_a_series_is_not_available():
+    with pytest.raises(ValueError, match="RefLine.series"):
+        gph.feature_importance_chart(_tree(IMPORTANCE), NAMES,
+                                     ref_lines=[gph.RefLine("mean", series="x")])

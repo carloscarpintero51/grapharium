@@ -1,5 +1,5 @@
 """Bands (core.RefBand) and notes (core.Note) in the charts with a category axis: bars, boxplot,
-dumbbell and waterfall."""
+dumbbell, waterfall and target bar."""
 
 import re
 
@@ -34,7 +34,11 @@ CHARTS = {
     "dumbbell": lambda **kw: gph.dumbbell_chart(DF, series="kind", **KW, **kw),
     "waterfall": lambda **kw: gph.waterfall_chart(
         TOTALS, total_label=None, **KW, **{"show_labels": False, **kw}),
+    "target_bar": lambda **kw: gph.target_bar_chart(
+        TOTALS.assign(target=[40.0, 60.0, 100.0, 20.0]), **KW, **{"show_labels": False, **kw}),
 }
+# Arguments without a default value that fits the data of each test
+NEEDED = {"dumbbell": {"series": "kind"}, "target_bar": {"target": "value"}}
 SERIES = ["grouped_bar", "stacked_bar", "percent_stacked_bar", "boxplot", "dumbbell"]
 # Ten values per category, from 10 to 50, and a far one (an outlier) in "a"
 SAMPLE = pd.DataFrame({"category": [c for c in ORDER for _ in range(10)] + ["a"],
@@ -277,13 +281,13 @@ def test_bars_left_out_by_max_bars():
 
 
 @pytest.mark.parametrize("name", ["bar", "grouped_bar", "stacked_bar", "percent_stacked_bar",
-                                  "boxplot", "waterfall"])
+                                  "boxplot", "waterfall", "target_bar"])
 def test_dates_are_found_as_dates_or_as_text(name):
     df = pd.DataFrame({"category": pd.date_range("2026-01-01", periods=3, freq="MS"),
                        "value": [1.0, 2.0, 3.0]})
     fn = getattr(gph, f"{name}_chart")
     for value in ("2026-02-01", pd.Timestamp("2026-02-01"), "Feb"):
-        chart = fn(df, date_format="%b", notes=[gph.Note("n", value, 1)],
+        chart = fn(df, **NEEDED.get(name, {}), date_format="%b", notes=[gph.Note("n", value, 1)],
                    ref_bands=[gph.RefBand(value, value, axis="x")])
         ring, = _layers(chart, "point", "_gph_note_x")
         row, = _rows(chart.to_dict(), ring)
@@ -311,6 +315,11 @@ def test_errors(kwargs, orientation):
         CHARTS["bar"](orientation=orientation, **kwargs)
 
 
+def test_note_without_text_is_only_the_ring():
+    chart = CHARTS["bar"](notes=[gph.Note("", "a", 70)])
+    assert _layers(chart, "point", "_gph_note_x") and not _layers(chart, "text", "_gph_note_x")
+
+
 def test_note_without_value_is_skipped():
     chart = CHARTS["bar"](notes=[gph.Note("n", "a", None), gph.Note("n", None, 5)])
     assert not _layers(chart, "text", "_gph_note_x")
@@ -321,9 +330,8 @@ def test_empty_data(name):
     low, high = _range(name)
     names = {"lollipop": "bar", "grouped_bar_single": "grouped_bar"}
     fn = getattr(gph, f"{names.get(name, name)}_chart")
-    series = {"series": "kind"} if name == "dumbbell" else {}  # its series is not optional
-    chart = fn(DF.iloc[:0], **series, ref_bands=[gph.RefBand(low, high, label="Range")],
-               notes=[gph.Note("n", "a", low)])
+    chart = fn(DF.iloc[:0], **NEEDED.get(name, {}), notes=[gph.Note("n", "a", low)],
+               ref_bands=[gph.RefBand(low, high, label="Range")])
     assert len(_layers(chart, "rect", "_gph_band_start")) == 1
     vlc.vegalite_to_vega(chart.to_dict())
 
