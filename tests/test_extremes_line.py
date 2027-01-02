@@ -1,8 +1,11 @@
 """Smoke tests for extremes_line_chart."""
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
+import vl_convert as vlc
 
 import grapharium as gph
 from grapharium.core.theme import NEGATIVE, POSITIVE
@@ -202,3 +205,98 @@ def test_tooltip():
     assert [t.get("title") for t in tooltip] == ["date", "Balance", None]
     assert tooltip[1]["format"] == "$,.0f"
     assert _data(spec, spec["layer"][-1])["note"].tolist() == list("abcdef")
+
+
+# ---------- Reference lines, bands and notes (also in test_annotations.py) ----------
+
+SIZE = {"width": 600, "height": 400}
+
+
+def _notes(chart, mark: str = "text") -> dict[str, dict]:
+    """{text of the note: properties of the mark} of the layers of the notes."""
+    spec = chart.to_dict()
+    return {_data(spec, layer)["_gph_annotation_text"][0]: layer["mark"]
+            for layer in _layers(spec, mark) if "_gph_note_x" in _data(spec, layer)}
+
+
+def _texts(chart) -> dict[str, tuple[float, float]]:
+    """Position of each text of the drawing."""
+    found = re.findall(r'<text[^>]*transform="translate\(([-\d.]+),([-\d.]+)\)[^>]*>([^<]+)<',
+                       vlc.vegalite_to_svg(chart.to_dict()))
+    return {text: (float(x), float(y)) for x, y, text in found}
+
+
+def test_order_of_the_layers():
+    spec = gph.extremes_line_chart(
+        DF, **KW, ref_bands=[gph.RefBand(80, 100, label="Range")], ref_lines=[gph.RefLine("mean")],
+        notes=[gph.Note("n", "2026-02-01", 80)]).to_dict()
+    columns = [set(_data(spec, layer)) for layer in spec["layer"]]
+    assert "_gph_band_start" in columns[0] and "_gph_ref" in columns[1]
+    assert "_gph_x2" in columns[2]  # the line
+    assert "_gph_note_x" in columns[-2] and spec["layer"][-1]["mark"]["opacity"] == 0
+
+
+@pytest.mark.parametrize("value", [0.0, 0.4])  # exact or rounded
+def test_note_on_an_extreme_goes_after_its_value(value):
+    chart = gph.extremes_line_chart(DF, **KW, notes=[
+        gph.Note("High", "2026-03-01", 150 + value), gph.Note("Low", "2026-05-01", 60 - value),
+        gph.Note("Side", "2026-05-01", 60, position="left"), gph.Note("Other", "2026-02-01", 80)])
+    marks = _notes(chart)
+    assert marks["High"]["dy"] == -30 and marks["Low"]["dy"] == 30
+    assert marks["Side"]["dx"] == -10 and marks["Other"]["dy"] == -10
+    assert list(_notes(chart, "point")) == ["Other"]  # the triangle takes the place of the ring
+
+
+def test_note_on_a_plain_point_if_the_extremes_are_hidden():
+    chart = gph.extremes_line_chart(DF, **KW, show_extremes=False,
+                                    notes=[gph.Note("Low", "2026-05-01", 60)])
+    assert _notes(chart)["Low"]["dy"] == -10 and "Low" in _notes(chart, "point")
+
+
+def test_note_leaves_the_jump_label_in_between():
+    chart = gph.extremes_line_chart(DF, **KW, max_labels=None, notes=[
+        gph.Note("Up", "2026-06-01", 90), gph.Note("Down", "2026-02-01", 80),
+        gph.Note("Below", "2026-02-01", 80, position="bottom")])
+    marks = _notes(chart)
+    assert marks["Up"]["dy"] == -26  # its label is above
+    assert marks["Down"]["dy"] == -10 and marks["Below"]["dy"] == 26  # and this one, below
+
+
+@pytest.mark.parametrize("zoom", [False, True])
+def test_notes_fit_in_the_data_area(zoom):
+    chart = gph.extremes_line_chart(DF, **KW, **SIZE, zoom=zoom, notes=[
+        gph.Note("Highest", "2026-03-01", 150, distance=50),
+        gph.Note("Lowest", "2026-05-01", 60, distance=40)])
+    at = _texts(chart)
+    assert at["Highest"][1] >= 9 and at["Lowest"][1] <= 391
+
+
+def test_value_of_the_maximum_is_below_the_texts_at_the_top():
+    at = _texts(gph.extremes_line_chart(
+        DF, **KW, **SIZE, value_format=",.0f",
+        ref_bands=[gph.RefBand("2026-03-01", "2026-04-01", axis="x", label="Campaign")],
+        ref_lines=[gph.RefLine("2026-03-01", axis="x", label="Event")]))
+    assert at["Campaign"][1] < at["Event"][1] < at["150"][1] - 10
+
+
+def test_annotations_over_categories():
+    df = pd.DataFrame({"x": ["c", "a", "b"], "y": [1.0, 3.0, 2.0]})
+    plain = gph.extremes_line_chart(df, x="x", y="y", **SIZE)
+    chart = gph.extremes_line_chart(
+        df, x="x", y="y", **SIZE, ref_bands=[gph.RefBand("b", "a", axis="x", label="Two")],
+        ref_lines=[gph.RefLine("b", axis="x")], notes=[gph.Note("n", "b", 2)])
+    at = _texts(chart)
+    assert at["c"][0] < at["a"][0] < at["b"][0]  # the order of the data
+    unknown = gph.extremes_line_chart(
+        df, x="x", y="y", **SIZE, ref_bands=[gph.RefBand("z", axis="x")],
+        ref_lines=[gph.RefLine("z", axis="x")], notes=[gph.Note("n", "z", 2)])
+    assert unknown.to_dict() == plain.to_dict()
+
+
+@pytest.mark.parametrize("rows", [0, 1])
+def test_annotations_with_little_data(rows):
+    chart = gph.extremes_line_chart(
+        DF.iloc[:rows], **KW, ref_bands=[gph.RefBand(80, 100, label="Range")],
+        ref_lines=[gph.RefLine("mean", label="Mean")], notes=[gph.Note("n", "2026-01-01", 100)])
+    vlc.vegalite_to_vega(chart.to_dict())
+    assert len(_layers(chart.to_dict(), "rect")) == 1

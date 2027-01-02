@@ -98,6 +98,22 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "A line between two ranks, a band over the first three (bands include both ranks whole) and a "
+    "note. They also go on the periods, with `axis=\"x\"`."
+)
+with show_code():
+    st.altair_chart(
+        gph.bump_chart(
+            life, x="year", y="life_expect", series="country", ranking="descending",
+            value_format=".1f", highlight=["Spain"],
+            ref_lines=[gph.RefLine(6.5, label="Top half")],
+            ref_bands=[gph.RefBand(1, 3, label="Top 3")],
+            notes=[gph.Note("First time\nin the top 3", x=1985, y=3)],
+        )
+    )
+
 st.subheader("Image icons")
 st.caption(
     "A flag on both ends of each line (SVG markup; an image URL or file also works). "

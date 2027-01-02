@@ -6,6 +6,7 @@ Each chart takes them as lists (`ref_bands`, `notes`) and draws them with ref_ba
 note_layers, which are told how to encode each axis so that they share scale and axis with the rest.
 """
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, get_args
@@ -27,7 +28,6 @@ _TEXT = "_gph_annotation_text"
 _FONT_SIZE = 11
 _LINE_HEIGHT = 13  # px between the lines of a note
 _MARKER_SIZE = 50  # area (px²) of the ring of a note: about 8 px in diameter
-_MARKER_RADIUS = 4
 _LEADER_FROM = 20  # distance (px) from which a line joins the text with its point
 _LEADER_GAP = 3  # px between that line and the text
 _CHAR_PX = 6.5  # average width of a character, to estimate the room of a text
@@ -120,6 +120,7 @@ def ref_band_layers(
     text_outside: bool = False,
     category_pad: float = 0,
     top: float = 0,
+    y_reversed: bool = False,
 ) -> tuple[list[alt.Chart], list[alt.Chart]]:
     """
     Layers of the bands: (rectangles, texts). The rectangles go below everything and the texts on
@@ -140,6 +141,7 @@ def ref_band_layers(
     top : px from the top edge of the chart to the area of the y scale, when something else takes
         the top part (the box of histogram_boxplot). The horizontal bands without an end stop there
         and the texts of the vertical ones start there; the vertical bands cross everything.
+    y_reversed : the numbers of the y axis go down (ranks, with 1 at the top).
     """
     rects, texts = [], []
     for band in bands or []:
@@ -152,7 +154,8 @@ def ref_band_layers(
         key = band.axis
         categories = kind == "N"
         # Edges of the chart before the start and after the end: numbers go up, categories down
-        first, last = ((0, "width") if key == "x" else (0, "height") if categories
+        down = categories or y_reversed
+        first, last = ((0, "width") if key == "x" else (0, "height") if down
                        else ("height", top))
 
         def at(column: str, side: int = 0) -> alt.X | alt.Y:
@@ -177,7 +180,7 @@ def ref_band_layers(
             base.mark_rect(color=color, opacity=band.opacity, clip=clip, **offsets).encode(**span)
         )
         if band.label:
-            column, place = _band_text(key, start, end, categories, text_outside, top)
+            column, place = _band_text(key, start, end, down, text_outside, top)
             where = {} if column is None else {key: at(column, int(column == _END))}
             # Clipped in horizontal bands: if the axis barely reaches the band, its text would be
             # written over the labels of the axis
@@ -214,6 +217,7 @@ def note_layers(
     series_field: str | None = None,
     series_shift: Callable[[Any], str | None] | None = None,
     y_field: str = _Y,
+    marker_size: float = _MARKER_SIZE,
 ) -> list[alt.Chart]:
     """
     Layers of the notes (line to the text, ring and text), to put on top of the data. The arguments
@@ -228,8 +232,10 @@ def note_layers(
         None. None = at the center.
     y_field : column where the `y` of the notes goes. An axis of categories with `sort` and without
         a fixed domain needs the same one as the data, or Vega-Lite ignores the order.
+    marker_size : area (px²) of the ring, for charts whose points are larger than the default one.
     """
     layers = []
+    radius = math.ceil(marker_size ** 0.5 / 2)
     notes = as_list(notes, Note)
     for note, room in zip(notes, rooms or [0] * len(notes)):
         position = note.position or "top"
@@ -256,7 +262,7 @@ def note_layers(
             return {f"{key}Offset": px} if px else {}
 
         if note.distance >= _LEADER_FROM:
-            start = room or (_MARKER_RADIUS if note.marker else 0)
+            start = max(room, radius if note.marker else 0)
             second = {"y2": alt.Y2(y_field)} if axis == "y" else {"x2": alt.X2(_X)}
             layers.append(
                 base.mark_rule(
@@ -267,7 +273,7 @@ def note_layers(
             )
         if note.marker:
             layers.append(
-                base.mark_point(filled=False, size=_MARKER_SIZE, color=color, strokeWidth=1.5,
+                base.mark_point(filled=False, size=marker_size, color=color, strokeWidth=1.5,
                                 opacity=1, clip=clip, **offset(shifted))
             )
         if note.text != "":
@@ -386,7 +392,7 @@ def _position(value: Any, kind: AxisKind, name: str) -> Any:
 
 
 def _band_text(
-    axis: str, start: Any, end: Any, categories: bool, outside: bool, top: float = 0,
+    axis: str, start: Any, end: Any, down: bool, outside: bool, top: float = 0,
 ) -> tuple[str | None, dict]:
     """
     (column with its position, mark properties) of the text of a band, at the top of it: on the left
@@ -395,12 +401,12 @@ def _band_text(
     go on the right and, in vertical lines, one row below (band_label_room).
 
     With `outside`, past the right edge in horizontal bands and above the chart in vertical ones.
-    `top`: see ref_band_layers.
+    `down`: the y axis goes down (its start is at the top). `top`: see ref_band_layers.
     """
     if axis == "y":
         place = {"x": "width" if outside else 0, "align": "left", "baseline": "top", "dy": 3,
                  "dx": 4}
-        limit, column = (start, _START) if categories else (end, _END)
+        limit, column = (start, _START) if down else (end, _END)
         return (None, {**place, "y": top}) if limit is None else (column, place)
     if outside:
         place = {"y": 0, "align": "left", "baseline": "bottom", "dy": -2}

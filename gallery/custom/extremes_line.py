@@ -79,6 +79,21 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "A line at a fixed value, a band over a range of dates (`axis=\"x\"`; without it, of values) "
+    "and a note. On the high, the low or a labeled jump, the note goes after their value."
+)
+with show_code():
+    st.altair_chart(
+        gph.extremes_line_chart(
+            jobs, x="month", y="net_jobs", value_format=",.0f", axis_format="~s",
+            ref_lines=[gph.RefLine(0, label="Start of 2006")],
+            ref_bands=[gph.RefBand("2007-12-01", "2009-06-01", axis="x", label="Recession")],
+            notes=[gph.Note("Jobs kept falling\nafter it ended", x="2010-02-01", y=-5442000)],
+        )
+    )
+
 st.subheader("Zoom and pan")
 st.caption("Scroll to zoom and drag to pan along the x axis; double-click to reset.")
 with show_code():

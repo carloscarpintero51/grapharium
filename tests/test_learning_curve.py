@@ -251,3 +251,53 @@ def test_rejects_unknown_input():
         _spec(42)
     with pytest.raises(TypeError, match="history"):
         _spec(object())
+
+
+# ---------- Reference lines, bands and notes (also in test_annotations.py) ----------
+
+def test_annotations_go_on_the_epochs_and_the_metric():
+    spec = _spec(ref_lines=[gph.RefLine(0.5, label="Baseline"), gph.RefLine(10, axis="x")],
+                 ref_bands=[gph.RefBand(1, 5, axis="x", label="Warm-up")],
+                 notes=[gph.Note("Overfits", 15, 0.5)])
+    columns = {column: layer["encoding"] for layer in spec["layer"] for column in _data(spec, layer)
+               if column in ("_gph_band_start", "_gph_note_x") and "x" in layer["encoding"]}
+    assert set(columns) == {"_gph_band_start", "_gph_note_x"}
+    refs = [_data(spec, rule)["_gph_ref"][0] for rule in _marks(spec, "rule")
+            if "_gph_ref" in _data(spec, rule)]
+    assert refs == [0.5, 10]
+
+
+def test_statistic_of_a_curve():
+    def value(**line):
+        spec = _spec(ref_lines=[line])
+        rule = next(r for r in _marks(spec, "rule") if "_gph_ref" in _data(spec, r))
+        return _data(spec, rule)["_gph_ref"][0], rule["mark"]["color"]
+
+    lowest, color = value(value="min", series="Validation")
+    assert lowest == pytest.approx(VAL_LOSS.min())
+    assert color == {"expr": "scale('color', \"Validation\")"}
+    assert value(value="mean")[0] == pytest.approx(np.concatenate([LOSS, VAL_LOSS]).mean())
+    with pytest.raises(ValueError, match="Validation"):  # it lists the curves
+        value(value="min", series="val_loss")
+
+
+def test_bands_go_below_those_of_the_chart():
+    spec = _spec(show_gap=True, ref_bands=[gph.RefBand(2, 3, label="High")])
+    assert [layer["mark"]["type"] for layer in spec["layer"][:3]] == ["rect", "area", "rule"]
+    domain = next(layer["encoding"]["y"]["scale"]["domain"] for layer in spec["layer"]
+                  if layer["mark"]["type"] == "line")
+    assert max(domain) >= 3  # the axis reaches the band
+
+
+def test_text_of_the_best_epoch_goes_below_the_other_texts():
+    def text_at(**kwargs):
+        spec = _spec(**kwargs)
+        return next(layer["mark"]["dy"] for layer in _marks(spec, "text")
+                    if "_gph_text" in _data(spec, layer))
+
+    band, line = gph.RefBand(1, 5, axis="x", label="Warm-up"), gph.RefLine(9, axis="x", label="LR")
+    assert text_at() == 2
+    assert text_at(ref_bands=[band]) == 16 and text_at(ref_bands=[band], ref_lines=[line]) == 30
+    assert text_at(ref_lines=[gph.RefLine(9, axis="x"), gph.RefLine(0.5, label="L")]) == 2
+    # Higher is better: at the bottom, away from them
+    assert text_at(metric="accuracy", ref_bands=[band]) == text_at(metric="accuracy") == -2

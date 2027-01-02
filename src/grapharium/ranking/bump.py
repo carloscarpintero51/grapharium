@@ -12,15 +12,16 @@ The x axis is always continuous inside: with dates or numbers, their value; with
 categories ("Q1", "2024/25"...), their position (0, 1, 2...), and the label of each one is
 written on the axis. This way zoom/pan works with any type of period.
 
-Layers, from bottom to top: lines and markers of the gray series (those not highlighted,
-with highlight/highlight_top), lines and markers of the highlighted ones (in color, they
-carry the legend), icons, labels with the name of each series and, on top of everything,
-an invisible layer with one point per series and period that receives the hover, the click
-and the tooltip.
+Layers, from bottom to top: bands, reference lines, lines and markers of the gray series
+(those not highlighted, with highlight/highlight_top), lines and markers of the highlighted
+ones (in color, they carry the legend), icons, labels with the name of each series, texts of
+the bands and the reference lines, notes and, on top of everything, an invisible layer with
+one point per series and period that receives the hover, the click and the tooltip.
 """
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Literal
 
 import altair as alt
@@ -29,9 +30,14 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Palette,
+    RefBand,
+    RefLine,
     ValueFormat,
     add_params,
+    as_list,
+    band_label_room,
     build_tooltip,
     click_selection,
     escape_field,
@@ -40,12 +46,18 @@ from grapharium.core import (
     grid_kwargs,
     hover_selection,
     legend_selection,
+    note_layers,
+    on_categories,
+    ref_band_layers,
+    ref_line_layers,
+    ref_line_text,
     scale_selection,
     value_axis,
 )
 from grapharium.core import theme
 from grapharium.core.icons import parse_icons
 from grapharium.core.legend import LegendPosition, check_legend_position
+from grapharium.core.reference import REF_STATS
 from grapharium.core.theme import palette_scale
 from grapharium.evolution import _lines as ln
 
@@ -73,6 +85,8 @@ _LABEL_GAP = 5  # px between the marker (or the icon) and the label
 _LABEL_FONT = 12
 _CHAR_PX = 7  # average width of a character of the names (to reserve their room)
 _HOVER_POINT_MIN = 90  # minimum area (px²) of the point under the cursor
+_RING = 7  # diameter (px) of the ring of a note without a marker
+_RING_GAP = 2  # px between a marker and its ring
 
 _EPOCH = pd.Timestamp("1970-01-01")
 
@@ -141,6 +155,9 @@ def bump_chart(
     legend_position: LegendPosition | None = None,
     legend_highlight: bool = True,
     hover_highlight: bool = True,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Bump chart: how the rank of each series changes over time, e.g. the standings of teams
@@ -264,6 +281,20 @@ def bump_chart(
     hover_highlight : when the cursor gets close to a line, highlights its series and dims the
         others (as when choosing it in the legend). False = the hover only enlarges the point
         and shows the tooltip.
+    ref_lines : reference lines (list of core.RefLine or dicts with its fields): horizontal at
+        a rank (RefLine(4.5) separates the top 4 from the rest) or vertical at a period (an
+        event). Statistics ("mean", "median", "min", "max") are of the ranks, usually those of
+        one series (RefLine("mean", series="Spain"), in its color). See core.RefLine.
+    ref_bands : shaded ranges below the lines (list of core.RefBand or dicts with its fields).
+        With axis="y" (the default), ranks, both included whole: RefBand(1, 3) = the top 3,
+        RefBand(start=18) = from 18 down. With axis="x", periods: with dates or numbers, from
+        one to the other; with categories, both included whole. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with
+        the period in `x` and the rank in `y`. At a point with an icon, without the ring. See
+        core.Note.
+
+    The lines, bands and notes on a rank that isn't in the chart (see max_rank) aren't drawn.
+    Neither are those on a category of `x` that isn't there.
     """
     if legend_position is not None:
         check_legend_position("bump_chart", legend_position)
@@ -296,9 +327,22 @@ def bump_chart(
     names_room = _label_room(series_order, end_labels, radius,
                              icon_size if icon_specs else 0, pad)
     room = names_room if clip else None
-    x_enc = _x_channel(kind, periods, x_title, show_x_grid, x_axis_format or date_fmt,
-                       pad, room)
-    y_enc = _y_channel(n_ranks, height, y_title, axis_format, show_value_axis, show_grid)
+
+    def x_channel(field: str) -> alt.X:
+        return _x_channel(field, kind, periods, x_title, show_x_grid, x_axis_format or date_fmt,
+                          pad, room)
+
+    def y_channel(field: str) -> alt.Y:
+        return _y_channel(field, n_ranks, height, y_title, axis_format, show_value_axis,
+                          show_grid)
+
+    x_enc, y_enc = x_channel(_X), y_channel(_RANK)
+    bands, rules, texts = _annotations(
+        ref_lines, ref_bands, notes, data, kind, periods, n_ranks, x_channel, y_channel,
+        colors={s: theme.scale_color(s) if s in focus else theme.NEUTRAL for s in series_order},
+        x_format=x_axis_format or date_fmt, clip=clip, margins=room or (pad, pad), pad=pad,
+        point_size=point_size if show_points else 0, icon_size=icon_size,
+    )
 
     hover_series = hover_selection(_SERIES, name=_HOVER_SERIES)
     hover_point = hover_selection(_KEY, name=_HOVER_POINT)
@@ -329,7 +373,7 @@ def bump_chart(
     if interpolate != "bump":
         line_mark["interpolate"] = interpolate
 
-    layers = []
+    layers = bands + rules
     context = lines[~lines[_FOCUS]]
     if len(context):  # 1. Gray series (below the ones in color)
         layers.append(
@@ -361,7 +405,8 @@ def bump_chart(
     if end_labels:
         layers += _label_layers(data, end_labels, x_enc, y_enc, color, radius, icon_size,
                                 clip, opacity(_FOCUS_TEXT), opacity(_CONTEXT_TEXT))
-    # 5. Invisible layer (one point per series and period, on top of everything): hover,
+    layers += texts  # 5. Those of the bands and the reference lines, and the notes
+    # 6. Invisible layer (one point per series and period, on top of everything): hover,
     #    click, zoom/pan and tooltip
     selectors = alt.Chart(data).mark_point(opacity=0, clip=clip).encode(
         x=x_enc, y=y_enc, tooltip=_tooltip(x, y, series, x_title, ranking, tooltip_fields),
@@ -674,6 +719,119 @@ def _label_layers(
     return layers
 
 
+# ---------- Reference lines, bands and notes ----------
+
+def _annotations(
+    ref_lines: Sequence[RefLine | dict] | None,
+    ref_bands: Sequence[RefBand | dict] | None,
+    notes: Sequence[Note | dict] | None,
+    data: pd.DataFrame,
+    kind: str,
+    periods: list,
+    n_ranks: int,
+    x_channel,
+    y_channel,
+    *,
+    colors: dict,
+    x_format: str | None,
+    clip: bool,
+    margins: tuple[float, float],
+    pad: float,
+    point_size: float,
+    icon_size: float,
+) -> tuple[list[alt.Chart], list[alt.Chart], list[alt.Chart]]:
+    """
+    Layers of the bands, of the reference lines and of their texts with the notes. They go on the
+    axes of the chart: categories by their position and ranks going down, each one with half a
+    rank above and below.
+
+    colors : that of each series. margins : px on the left and right of the data area without
+        points (`pad`: those taken by half a marker).
+    """
+    lines, bands = as_list(ref_lines, RefLine), as_list(ref_bands, RefBand)
+    notes = as_list(notes, Note)
+    if kind == "N":
+        lines, bands, notes = (on_categories(items, periods) for items in (lines, bands, notes))
+        at = {period: i for i, period in enumerate(periods)}
+        lines = [replace(line, value=at[line.value], show_value=False,
+                         label=ref_line_text(line, line.value, "N")) if line.axis == "x" else line
+                 for line in lines]
+        bands = [_whole_periods(band, at) if band.axis == "x" else band for band in bands]
+        notes = [replace(note, x=at[note.x]) for note in notes]
+    elif kind == "Q" and x_format is None and all(float(p).is_integer() for p in periods):
+        x_format = "d"  # years: 1990, not 1,990
+
+    low, high = 0.5, n_ranks + 0.5  # ends of the axis
+    # The name of a statistic (not a number) stays
+    lines = [line for line in lines if line.axis == "x" or line.value in REF_STATS
+             or low <= float(line.value) <= high]
+    bands = [band for band in (_whole_ranks(band, low, high) for band in bands) if band]
+    ranks = [pd.to_numeric(note.y, errors="coerce") for note in notes]
+    notes = [note for note, rank in zip(notes, ranks) if pd.isna(rank) or low <= rank <= high]
+
+    channels = {"x_channel": x_channel, "y_channel": y_channel,
+                "x_kind": "Q" if kind == "N" else kind, "series_colors": colors, "clip": clip}
+    rects, band_texts = ref_band_layers(bands, y_reversed=True, **channels)
+    rules, line_texts = ref_line_layers(
+        lines, values=data[_RANK], groups=data[_SERIES], value_format=".2~f",
+        date_format=x_format or "", x_format=x_format, text_top=band_label_room(bands), **channels,
+    )
+    # The texts of the horizontal ones start at the edges, where the points of the first and the
+    # last period are: they move past them
+    for text in band_texts + line_texts:
+        edge = text.mark._kwds.get("x")
+        if edge == 0:
+            text.mark.dx = margins[0] + pad
+        elif edge == "width":
+            text.mark.dx = -margins[1] - pad
+
+    # The ring of a note goes around the marker of its point; an icon takes its place
+    ring = point_size ** 0.5 + 2 * _RING_GAP if point_size else _RING
+    icons, placed, rooms = data[data[_HAS_ICON]], [], []
+    for note in notes:
+        on_icon = ((icons[_X] == _x_value(note.x, kind)) & (icons[_RANK] == note.y)).any()
+        placed.append(replace(note, marker=False) if on_icon else note)
+        rooms.append(icon_size / 2 if on_icon else max(0, (ring - _RING) / 2))
+    return rects, rules, band_texts + line_texts + note_layers(
+        placed, rooms=rooms, marker_size=ring ** 2, **channels)
+
+
+def _x_value(value: object, kind: str) -> object:
+    """A position of the x axis as it is in the data. None = it isn't one."""
+    try:
+        return pd.Timestamp(value) if kind == "T" else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _whole_periods(band: RefBand, at: dict) -> RefBand:
+    """Band over categories with the limits at their position (`at`) and half a step further, so
+    both are included whole. At the first and last one, up to the edge of the chart."""
+    last = len(at) - 1
+    start = None if band.start is None or at[band.start] == 0 else at[band.start] - 0.5
+    end = None if band.end is None or at[band.end] == last else at[band.end] + 0.5
+    if start is None and end is None and not (band.start is None and band.end is None):
+        return replace(band, axis="y", start=1, end=np.inf)  # all of them, like all the ranks
+    return replace(band, start=start, end=end)
+
+
+def _whole_ranks(band: RefBand, low: float, high: float) -> RefBand | None:
+    """Band over ranks with half a rank more on each side, so both are included whole, cut to the
+    ends of the axis. None = outside of it. What isn't a number stays: ref_band_layers explains the
+    error."""
+    limits = [band.start, band.end]
+    numbers = [pd.to_numeric(limit, errors="coerce") for limit in limits]
+    if band.axis != "y" or limits == [None, None] or any(
+            pd.isna(n) and limit is not None for n, limit in zip(numbers, limits)):
+        return band
+    start, end = (None if pd.isna(n) else float(n) for n in numbers)
+    if start is not None and end is not None:
+        start, end = sorted((start, end))
+    start = low if start is None else max(low, start - 0.5)
+    end = high if end is None else min(high, end + 0.5)
+    return replace(band, start=start, end=end) if start < end else None
+
+
 # ---------- Axes, opacity and tooltip ----------
 
 def _label_room(
@@ -696,6 +854,7 @@ def _label_room(
 
 
 def _x_channel(
+    field: str,
     kind: str,
     periods: list,
     title: str | None,
@@ -705,8 +864,8 @@ def _x_channel(
     room: tuple[float, float] | None,
 ) -> alt.X:
     """
-    Continuous x axis: dates, numbers or the index of each category (with its name as the
-    label). Up to _MAX_TICKS periods, one tick per period. `pad` (px) leaves room for the
+    Continuous x axis for `field`: dates, numbers or the index of each category (with its name as
+    the label). Up to _MAX_TICKS periods, one tick per period. `pad` (px) leaves room for the
     markers and icons at the ends; `room` = (left, right) in px replaces pad when the names
     of the series go inside the data area.
     """
@@ -725,7 +884,7 @@ def _x_channel(
         scale["zero"] = False
         if len(periods) == 1:  # domain of a single value: centered
             scale["domain"] = [-1, 1]
-        return alt.X(f"{_X}:Q", title=title, axis=alt.Axis(**axis), scale=alt.Scale(**scale))
+        return alt.X(f"{field}:Q", title=title, axis=alt.Axis(**axis), scale=alt.Scale(**scale))
     if kind == "Q":
         scale["zero"] = False
         if axis_format is None and all(float(p).is_integer() for p in periods):
@@ -740,7 +899,7 @@ def _x_channel(
         axis["values"] = [_datetime(p) for p in periods]
     if axis_format:
         axis["format"] = axis_format
-    return alt.X(f"{_X}:{kind}", title=title, axis=alt.Axis(**axis), scale=alt.Scale(**scale))
+    return alt.X(f"{field}:{kind}", title=title, axis=alt.Axis(**axis), scale=alt.Scale(**scale))
 
 
 # _MIN_STEP_NOTE: with format "d" Vega-Lite adds tickMinStep=1 to the axis and Vega 6 then
@@ -762,6 +921,7 @@ def _vega_list(values: list[str]) -> str:
 
 
 def _y_channel(
+    field: str,
     n_ranks: int,
     height: int,
     title: str | None,
@@ -770,8 +930,8 @@ def _y_channel(
     show_grid: bool,
 ) -> alt.Y:
     """
-    Rank axis: 1 at the top, with a margin of half a rank above and below. One tick per rank
-    if they fit (_MIN_RANK_PX px each); otherwise, integers picked by Vega.
+    Rank axis for `field`: 1 at the top, with a margin of half a rank above and below. One tick per
+    rank if they fit (_MIN_RANK_PX px each); otherwise, integers picked by Vega.
     """
     axis = value_axis(axis_format or "d", show_axis, show_grid)
     if n_ranks * _MIN_RANK_PX <= height:
@@ -779,7 +939,7 @@ def _y_channel(
     else:
         axis.tickMinStep = 1
     scale = alt.Scale(domain=[0.5, n_ranks + 0.5], reverse=True, nice=False, zero=False)
-    return alt.Y(f"{_RANK}:Q", title=title, axis=axis, scale=scale)
+    return alt.Y(f"{field}:Q", title=title, axis=axis, scale=scale)
 
 
 def _opacity(

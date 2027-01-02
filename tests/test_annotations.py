@@ -32,6 +32,9 @@ ALL = {
     "dual_axis": lambda **kw: gph.dual_axis_chart(DUAL_NUMBERS, **KW, **kw),
     "histogram": lambda **kw: gph.histogram_chart(NUMBERS, x="date", weight="value", bin_width=2,
                                                   **KW, **kw),  # heights of 11, 15, 19, 23, 27
+    "extremes_line": lambda **kw: gph.extremes_line_chart(NUMBERS, **KW, **kw),
+    "learning_curve": lambda **kw: gph.learning_curve_chart(
+        NUMBERS.rename(columns={"date": "epoch", "value": "loss"}), **KW, **kw),
 }
 
 
@@ -278,7 +281,8 @@ def test_series_gives_its_color(name):
 def test_series_errors():
     for item in ({"ref_bands": [gph.RefBand(1, 2, series="nope")]},
                  {"notes": [gph.Note("n", 2, 7, series="nope")]}):
-        for chart in (CHARTS["scatter"], CHARTS["forecast"], ALL["dual_axis"], ALL["histogram"]):
+        for chart in (CHARTS["scatter"], CHARTS["forecast"], ALL["dual_axis"], ALL["histogram"],
+                      ALL["extremes_line"], ALL["learning_curve"]):
             with pytest.raises(ValueError, match="series"):
                 chart(**item)
 
