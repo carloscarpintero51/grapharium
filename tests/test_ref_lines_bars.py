@@ -1,4 +1,4 @@
-"""Reference lines in the charts with a category axis: bars and boxplot."""
+"""Reference lines in the charts with a category axis: bars, boxplot and waterfall."""
 
 import re
 
@@ -25,6 +25,7 @@ CHARTS = {
     "percent_stacked_bar": lambda **kw: gph.percent_stacked_bar_chart(DF, series="kind",
                                                                       **KW, **kw),
     "boxplot": lambda **kw: gph.boxplot_chart(DF, series="kind", **KW, **kw),
+    "waterfall": lambda **kw: gph.waterfall_chart(TOTALS, **KW, **kw),
 }
 # Percentages only take a share as value
 VALUES = {name: 0.5 if name == "percent_stacked_bar" else 60 for name in CHARTS}
@@ -89,6 +90,8 @@ def test_statistics():
     assert _values(CHARTS["stacked_bar"](ref_lines=stats)) == [80, 70, 30, 140]  # of the totals
     assert _values(CHARTS["grouped_bar"](ref_lines=stats)) == [40, 35, 10, 90]
     assert _values(CHARTS["boxplot"](ref_lines=stats)) == [40, 35, 10, 90]
+    # Running total: 30, 100, 240 (the final bar repeats it and doesn't count)
+    assert _values(CHARTS["waterfall"](ref_lines=stats)) == pytest.approx([370 / 3, 100, 30, 240])
 
 
 def test_bar_statistics_use_the_bars_shown():
@@ -110,7 +113,7 @@ def test_boxplot_line_of_a_series_is_gray_with_a_continuous_scale():
     assert _refs(spec, "rule")[0][0]["mark"]["color"] == gph.core.theme.NEUTRAL
 
 
-@pytest.mark.parametrize("name", ["bar", "stacked_bar", "percent_stacked_bar"])
+@pytest.mark.parametrize("name", ["bar", "stacked_bar", "percent_stacked_bar", "waterfall"])
 def test_series_is_not_available_without_bars_per_series(name):
     with pytest.raises(ValueError, match=f"{name}_chart: RefLine.series"):
         CHARTS[name](ref_lines=[gph.RefLine(VALUES[name], series="x")])

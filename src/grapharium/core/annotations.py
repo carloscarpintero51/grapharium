@@ -41,10 +41,12 @@ class RefBand:
 
     start / end : limits of the band, in values of the axis: numbers on the y axis; on the x axis,
         dates ("2007-12-01" or pd.Timestamp), numbers or categories, whatever the chart has. With
-        categories, both are included whole (start and end can be the same one). None = up to the
-        edge of the chart (e.g. RefBand(start=30) = from 30 upwards). One of the two is required.
+        categories, both are included whole (start and end can be the same one), and in gantt_chart
+        so are both days. None = up to the edge of the chart (e.g. RefBand(start=30) = from 30
+        upwards). One of the two is required.
     axis : "y" (horizontal band, the default) or "x" (vertical band). In the bar charts, "y" = a
-        range of values and "x" = a range of categories, whatever their orientation.
+        range of values and "x" = a range of categories, whatever their orientation. In gantt_chart
+        it has no effect: the bands are always ranges of dates.
     label : text inside the band, at its top: on the left in horizontal bands and next to the start
         in vertical ones (to the end, without a start). In the bar charts, outside the data area.
         None = no text.
@@ -77,10 +79,11 @@ class Note:
 
     text : the note. "\\n" starts a new line.
     x / y : the point, in values of each axis (x: a date, a number or a category, whatever the chart
-        has). In horizontal bars, `x` is still the category and `y` the value. A note without one of
-        them (None or NaN) isn't drawn.
+        has). In horizontal bars, `x` is still the category and `y` the value. In gantt_chart, `x` is
+        a date and `y` the name of a task. A note without one of them (None or NaN) isn't drawn.
     position : side of the point where the text goes: "top", "bottom", "left" or "right". None =
-        "top"; in the bar charts, beyond the end of the bar (e.g. "right" in horizontal ones).
+        "top"; in the bar charts and gantt_chart, beyond the end of the bar (e.g. "right" in
+        horizontal ones).
     distance : px between the point and the text. From 20 px, a thin line joins them: useful to
         take the text out of a crowded area.
     marker : draws a ring around the point.
@@ -97,7 +100,7 @@ class Note:
 
     text: str
     x: Any
-    y: float
+    y: float | str
     position: NotePosition | None = None
     distance: float = 10
     marker: bool = True
@@ -210,6 +213,7 @@ def note_layers(
     rooms: Sequence[float] | None = None,
     series_field: str | None = None,
     series_shift: Callable[[Any], str | None] | None = None,
+    y_field: str = _Y,
 ) -> list[alt.Chart]:
     """
     Layers of the notes (line to the text, ring and text), to put on top of the data. The arguments
@@ -222,6 +226,8 @@ def note_layers(
     series_shift : Vega expression with the px from the center of the category to the mark of a
         series (grouped bars), along the axis of categories; for a note without a series it gets
         None. None = at the center.
+    y_field : column where the `y` of the notes goes. An axis of categories with `sort` and without
+        a fixed domain needs the same one as the data, or Vega-Lite ignores the order.
     """
     layers = []
     notes = as_list(notes, Note)
@@ -234,10 +240,10 @@ def note_layers(
         if pd.isna(note.x) or pd.isna(note.y):
             continue
         data = pd.DataFrame({_X: [_position(note.x, x_kind, "Note.x")],
-                             _Y: [_position(note.y, y_kind, "Note.y")], _TEXT: [note.text]})
+                             y_field: [_position(note.y, y_kind, "Note.y")], _TEXT: [note.text]})
         if series_field:
             data[series_field] = note.series
-        base = alt.Chart(data).encode(x=x_channel(_X), y=y_channel(_Y))
+        base = alt.Chart(data).encode(x=x_channel(_X), y=y_channel(y_field))
         axis, sign = {"top": ("y", -1), "bottom": ("y", 1),
                       "left": ("x", -1), "right": ("x", 1)}[position]
         shifted = "x" if x_kind == "N" else "y"  # axis along which series_shift moves the note
@@ -251,7 +257,7 @@ def note_layers(
 
         if note.distance >= _LEADER_FROM:
             start = room or (_MARKER_RADIUS if note.marker else 0)
-            second = {"y2": alt.Y2(_Y)} if axis == "y" else {"x2": alt.X2(_X)}
+            second = {"y2": alt.Y2(y_field)} if axis == "y" else {"x2": alt.X2(_X)}
             layers.append(
                 base.mark_rule(
                     color=color, strokeWidth=1, clip=clip,

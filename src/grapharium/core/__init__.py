@@ -46,7 +46,7 @@ from grapharium.core.annotations import (
     ref_band_layers,
     text_width,
 )
-from grapharium.core.reference import RefLine, ref_line_layers, ref_text_room
+from grapharium.core.reference import RefLine, ref_line_layers, ref_line_text, ref_text_room
 from grapharium.core.theme import (
     GridStyle,
     reset_palette,
@@ -62,8 +62,9 @@ __all__ = [
     "data_rows", "escape_field", "EXPORT_WIDTH", "finalize", "format_value", "get_renderer",
     "grid_kwargs", "GridStyle", "hover_selection", "ImageFormat", "legend_selection", "LineDash",
     "NO_PADDING", "Note", "note_layers", "note_size", "on_categories", "Orientation", "Palette",
-    "PLAIN_DRAG", "PointShape", "ref_band_layers", "ref_line_layers", "ref_text_room", "RefBand",
-    "RefLine", "Renderer", "reset_palette", "save_image", "scale_selection", "set_grid_style",
-    "set_hover", "set_palette", "set_theme", "SHIFT_DRAG", "static_domains", "text_width",
-    "to_image", "to_long", "top_n_mask", "value_axis", "ValueFormat", "with_renderer",
+    "PLAIN_DRAG", "PointShape", "ref_band_layers", "ref_line_layers", "ref_line_text",
+    "ref_text_room", "RefBand", "RefLine", "Renderer", "reset_palette", "save_image",
+    "scale_selection", "set_grid_style", "set_hover", "set_palette", "set_theme", "SHIFT_DRAG",
+    "static_domains", "text_width", "to_image", "to_long", "top_n_mask", "value_axis",
+    "ValueFormat", "with_renderer",
 ]

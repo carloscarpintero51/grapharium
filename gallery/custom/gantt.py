@@ -154,6 +154,25 @@ with show_code():
         )
     )
 
+st.subheader("Deadlines, holidays and notes")
+st.caption(
+    "ref_lines marks a date, ref_bands shades a range of days (both included) and notes writes a "
+    "short text on a task, with a date in `x` and its name in `y`."
+)
+with show_code():
+    st.altair_chart(
+        gph.gantt_chart(
+            plan, task="task", start="start", end="end", color="team",
+            progress="progress", today="2027-01-08",
+            ref_lines=[gph.RefLine("2027-02-12", label="Launch", color="#00A972", dash="solid")],
+            ref_bands=[gph.RefBand("2026-12-24", "2027-01-06", label="Holidays")],
+            notes=[
+                gph.Note("Client approval pending", x="2027-01-16", y="UX"),
+                gph.Note("Kick-off", x="2026-12-03", y="Research"),
+            ],
+        )
+    )
+
 st.subheader("Zoom and pan")
 st.caption("Scroll to zoom and drag to pan along the dates; double-click to reset.")
 with show_code():

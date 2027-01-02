@@ -1,4 +1,11 @@
-"""Waterfall: how a value goes up and down step by step until a final result."""
+"""
+Waterfall: how a value goes up and down step by step until a final result.
+
+Layers, from bottom to top: bands, connectors, bars, reference lines, labels, notes and an invisible
+hover strip, which carries the hover, the click and the tooltip.
+"""
+
+from collections.abc import Sequence
 
 import altair as alt
 import numpy as np
@@ -6,7 +13,10 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Orientation,
+    RefBand,
+    RefLine,
     ValueFormat,
     add_params,
     build_tooltip,
@@ -88,6 +98,9 @@ def waterfall_chart(
     increase_color: str | None = None,
     decrease_color: str | None = None,
     total_color: str | None = None,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Waterfall: how a starting value goes up and down with a series of positive and negative changes
@@ -166,6 +179,21 @@ def waterfall_chart(
         best.
     decrease_color : same for the steps that go down. None = red (green with invert_colors).
     total_color : same for the totals. None = the theme's gray.
+    ref_lines : reference lines on the value axis (list of core.RefLine or dicts with its
+        fields): a fixed value (a target, a credit limit) or a statistic ("mean", "median", "min",
+        "max") of the running total after each step, not of the changes. They always go on the
+        value axis (vertical in horizontal charts), whatever RefLine.axis is, over the bars and with
+        their text outside the data area. RefLine.series is not available: there are no series. See
+        core.RefLine.
+    ref_bands : shaded ranges behind the bars (list of core.RefBand or dicts with its fields):
+        of values (axis="y", the default: a target range) or of steps (axis="x", e.g. the months of
+        a campaign), whatever the orientation. A band on a step that isn't in the chart isn't drawn.
+        Their text goes outside the data area. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        step in `x` and the value in `y`, whatever the orientation. `y` is a height of the value
+        axis, like that of the end of the bar (the running total), and not the change of the step.
+        Without `position`, the text goes beyond the end of the bar it is on, above or below. A note
+        on a step that isn't in the chart isn't drawn. See core.Note.
     """
     check_legend_position("waterfall_chart", legend_position)
     b.check_radius("waterfall_chart", corner_radius)
@@ -180,19 +208,38 @@ def waterfall_chart(
     low = min(data[_START].min(), data[_END].min(), 0.0) if len(data) else 0.0
     high = max(data[_START].max(), data[_END].max(), 0.0) if len(data) else 0.0
     data[b.YMIN], data[b.YMAX] = float(low), float(high)
-    # Room for the labels next to the end of each bar, in px
-    scale = None
+    # Room for the labels next to the end of each bar and for the notes, in px
+    label_px, bar_labels = {}, {}
     if show_labels:
         shown = data[data[b.SHOW_LABEL]]
-        scale = b.label_scale(
-            orientation,
-            high_px=b.label_px(shown.loc[shown[_LABEL_UP], _VALUE], value_format, orientation),
-            low_px=b.label_px(shown.loc[~shown[_LABEL_UP], _VALUE], value_format, orientation),
-        )
+        label_px = {
+            "high_px": b.label_px(shown.loc[shown[_LABEL_UP], _VALUE], value_format, orientation),
+            "low_px": b.label_px(shown.loc[~shown[_LABEL_UP], _VALUE], value_format, orientation),
+        }
+        bar_labels = b.bar_labels(shown[x], shown[_LABEL_AT], shown[_VALUE], value_format,
+                                  orientation)
+    spans = {step: (min(ends), max(ends)) for step, *ends in zip(data[x], data[_START], data[_END])}
+    bar_notes = b.bar_notes(notes, df, x, order, orientation, date_format, (low, high), bar_labels,
+                            spans)
+    scale = b.label_scale(orientation, **label_px, notes=bar_notes)
+
+    def value_enc(field: str) -> alt.X | alt.Y:
+        return b.value_encoding(field, y_title, axis_format, orientation, scale=scale,
+                                show_axis=show_value_axis, show_grid=show_grid)
+
+    # A total that only repeats the running total doesn't count twice in the statistics
+    repeated = is_total & (data[_END] == data[_END].shift(fill_value=0.0))
+    marks = b.annotations(
+        "waterfall_chart", df, x, order,
+        lambda field: b.category_encoding(field, order, x_title, orientation, gap, True),
+        value_enc, orientation, ref_lines=ref_lines, ref_bands=ref_bands, notes=bar_notes,
+        values=data.loc[~repeated, _END], value_format=value_format, date_format=date_format,
+        gap=gap,
+    )
     if tooltip_fields:
         data = b.merge_tooltip_fields(data, df, x, tooltip_fields, date_format)
 
-    category = b.category_encoding(x, order, x_title, orientation, gap)
+    category = b.category_encoding(x, order, x_title, orientation, gap, marks.fix_order)
     hover = hover_selection(x, nearest=False)  # nearest doesn't apply to bars
     click = click_selection(selection_name, x)
     legend = (
@@ -200,9 +247,10 @@ def waterfall_chart(
         if legend_highlight and show_legend else None
     )
     opacity = b.bar_opacity(hover, click, legend)
-    color = _color_encoding(data, show_legend, legend_position, colors)
+    color = _color_encoding(data, show_legend, legend_position, colors,
+                            marks.legend_offset(legend_position))
 
-    layers = []
+    layers = [*marks.bands]
     if show_connectors:
         # Connector points at the center of each band (the bar half covers them)
         at_center = category.copy()
@@ -216,14 +264,13 @@ def waterfall_chart(
             )
         )
 
-    value = b.value_encoding(_START, y_title, axis_format, orientation, scale=scale,
-                             show_axis=show_value_axis, show_grid=show_grid)
     bars = alt.Chart(data).mark_bar(cornerRadius=corner_radius, **size).encode(
         color=color,
         opacity=opacity,
-        **b.bar_encoding(orientation, category=category, value=value, value2=f"{_END}:Q"),
+        **b.bar_encoding(orientation, category=category, value=value_enc(_START),
+                         value2=f"{_END}:Q"),
     )
-    layers.append(add_params(bars, legend))
+    layers += [add_params(bars, legend), *marks.rules]
 
     if show_labels:
         # Same color as its bar: mid tones, readable in light and dark themes. Two layers
@@ -242,6 +289,7 @@ def waterfall_chart(
                 fontSize=11, **b.end_label(orientation, positive=False),
             ),
         ]
+    layers += marks.texts + marks.notes
 
     tooltip = build_tooltip([
         alt.Tooltip(f"{x}:N", title=x_title or x),
@@ -249,7 +297,7 @@ def waterfall_chart(
         alt.Tooltip(f"{_END}:Q", title="Running total", format=value_format),
     ], tooltip_fields)
     layers.append(b.hover_layer(data, category, tooltip, hover, click, orientation,
-                                full_span=show_labels, gap=gap))
+                                full_span=show_labels or bool(marks), gap=gap))
 
     return finalize(alt.layer(*layers), width=width, height=height, title=title)
 
@@ -326,15 +374,18 @@ def _connectors(data: pd.DataFrame, x: str) -> pd.DataFrame:
 
 
 def _color_encoding(data: pd.DataFrame, show_legend: bool, legend_position: LegendPosition,
-                    colors: dict[str, str]) -> alt.Color:
+                    colors: dict[str, str], legend_offset: float | None = None) -> alt.Color:
     """
     Color by type of bar (`colors`, from _colors). The legend only lists the types present (e.g.
     without "Decrease" if nothing goes down); without it if show_legend is False.
+
+    legend_offset : see _bars.color_encoding.
     """
+    offset = {} if legend_offset is None else {"offset": legend_offset}
     present = [t for t in colors if t in set(data[_TYPE])] or list(colors)
     return alt.Color(
         f"{_TYPE}:N", title=None,
         scale=alt.Scale(domain=present, range=[colors[t] for t in present]),
-        legend=(alt.Legend(orient=legend_position, symbolType="circle")
+        legend=(alt.Legend(orient=legend_position, symbolType="circle", **offset)
                 if show_legend else None),
     )
