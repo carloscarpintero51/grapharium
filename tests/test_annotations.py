@@ -35,6 +35,9 @@ ALL = {
     "extremes_line": lambda **kw: gph.extremes_line_chart(NUMBERS, **KW, **kw),
     "learning_curve": lambda **kw: gph.learning_curve_chart(
         NUMBERS.rename(columns={"date": "epoch", "value": "loss"}), **KW, **kw),
+    "cluster": lambda **kw: gph.cluster_chart(NUMBERS[["date", "value"]], None, **KW, **kw),
+    "prediction_error": lambda **kw: gph.prediction_error_chart(
+        NUMBERS["date"] + NUMBERS["value"], NUMBERS["date"], kind="residuals", **KW, **kw),
 }
 
 
@@ -279,10 +282,11 @@ def test_series_gives_its_color(name):
 
 
 def test_series_errors():
-    for item in ({"ref_bands": [gph.RefBand(1, 2, series="nope")]},
-                 {"notes": [gph.Note("n", 2, 7, series="nope")]}):
+    for item in ({"ref_bands": [gph.RefBand(0, 1, series="nope")]},
+                 {"notes": [gph.Note("n", 1, 1, series="nope")]}):
         for chart in (CHARTS["scatter"], CHARTS["forecast"], ALL["dual_axis"], ALL["histogram"],
-                      ALL["extremes_line"], ALL["learning_curve"]):
+                      ALL["extremes_line"], ALL["learning_curve"], ALL["cluster"],
+                      ALL["prediction_error"], SQUARE["roc"], SQUARE["precision_recall"]):
             with pytest.raises(ValueError, match="series"):
                 chart(**item)
 
@@ -439,4 +443,154 @@ def test_histogram_empty_data():
     chart = gph.histogram_chart(NUMBERS.iloc[:0], x="date", notes=[gph.Note("n", 2, 7)],
                                 ref_bands=[gph.RefBand(6, 8, label="Range")], show_labels=True)
     assert len(_bands(chart)) == 1
+    vlc.vegalite_to_vega(chart.to_dict())
+
+
+# ---------- Square charts: ROC, precision-recall and prediction error ----------
+
+TRUTH = np.tile([0, 0, 1, 1], 25)
+SCORE = np.round(np.random.default_rng(0).random(100) * 0.7 + TRUTH * 0.3, 2)
+WIDE = {"width": 700, "height": 300}  # wider than the square
+
+RATES = {
+    "roc": lambda score=SCORE, **kw: gph.roc_curve_chart(TRUTH, score, **WIDE, **kw),
+    "precision_recall": lambda score=SCORE, **kw: gph.precision_recall_chart(
+        TRUTH, score, **WIDE, **kw),
+}
+SQUARE = {
+    **RATES,
+    "prediction_error": lambda **kw: gph.prediction_error_chart(
+        np.linspace(0, 1, 20), np.linspace(0, 1, 20), **WIDE, **kw),
+}
+
+
+@pytest.mark.parametrize("name", SQUARE)
+@pytest.mark.parametrize("legend_position", ["right", "left", "top"])
+def test_annotations_end_at_the_edges_of_the_square(name, legend_position):
+    def sides(band, **kwargs):
+        (left, _, right, _), = _rects(SQUARE[name](
+            ref_bands=[band], legend_position=legend_position, **kwargs))
+        return pytest.approx((left, right))
+
+    left, right = edges = sides(gph.RefBand(0, 1, axis="x")).expected  # from the scale
+    assert right - left == pytest.approx(300)
+    assert edges == sides(gph.RefBand(0.2, 0.4))
+    assert ((left + right) / 2, right) == sides(gph.RefBand(start=0.5, axis="x"))
+    assert (left, (left + right) / 2) == sides(gph.RefBand(end=0.5, axis="x"))
+    assert (0, 700) == sides(gph.RefBand(0.2, 0.4), square=False)
+
+    svg = vlc.vegalite_to_svg(SQUARE[name](
+        ref_lines=[gph.RefLine(0.5, color="#123456")], legend_position=legend_position).to_dict())
+    x, length = re.search(r'translate\(([\d.]+),150\)" x2="([\d.]+)"[^>]*stroke="#123456"',
+                          svg).groups()
+    assert [float(x), float(length)] == pytest.approx([left, 300])
+
+
+@pytest.mark.parametrize("name", RATES)
+@pytest.mark.parametrize("kwargs", [
+    {}, {"square": False}, {"zoom": True, "pan": True, "show_best": True},
+    {"score": {"A": SCORE, "B": 1 - SCORE}, "legend_position": "bottom", "show_points": True},
+    {"show_legend": False, "show_value_axis": False, "selection_name": "s"},
+])
+def test_rates_build_and_compile(name, kwargs):
+    chart = RATES[name](
+        ref_lines=[gph.RefLine(0.9, label="Target", show_value=True), {"value": 0.1, "axis": "x"}],
+        ref_bands=[gph.RefBand(0.4, 0.2, axis="x", label="Range"), {"end": 0.1, "label": "Low"}],
+        notes=[gph.Note("two\nlines", 0.2, 0.8, distance=30), gph.Note("No point", None, 0.5)],
+        **kwargs)
+    vlc.vegalite_to_vega(chart.to_dict())
+    layers = chart.to_dict()["layer"]
+    marks = [layer["mark"]["type"] for layer in layers]
+    assert marks[:4] == ["rect", "rect", "rule", "rule"]
+    # The legend click only works on the first layer with a color: still the curves
+    first = next(layer for layer in layers if "field" in layer["encoding"].get("color", {}))
+    assert first["mark"]["type"] == "line"
+
+
+@pytest.mark.parametrize("name", RATES)
+def test_rates_texts_stay_inside_the_square(name):
+    """At the bottom (one row each) and on the right, without leaving the square."""
+    chart = RATES[name](
+        ref_lines=[gph.RefLine(0.1, axis="x", label="Early"), gph.RefLine(0.9, axis="x",
+                                                                          label="A late one"),
+                   gph.RefLine(0.6, label="Level")],
+        ref_bands=[gph.RefBand(start=0.95, axis="x", label="Last stretch"),
+                   gph.RefBand(0.3, 0.5, label="Middle"), gph.RefBand(end=0.1, label="Low")])
+    (left, _, right, _), = _rects(RATES[name](ref_bands=[gph.RefBand(0, 1, axis="x")]))
+    svg = vlc.vegalite_to_svg(chart.to_dict())
+    found = {text: (anchor, float(x), float(y)) for anchor, x, y, text in re.findall(
+        r'text-anchor="(\w+)" transform="translate\(([-\d.]+),([-\d.]+)\)[^>]*>([^<]+)<', svg)}
+    for text, anchor, x in (("Early", "start", left + 34), ("A late one", "end", left + 266),
+                            ("Last stretch", "end", right - 4), ("Level", "end", right),
+                            ("Middle", "end", right - 4), ("Low", "end", right - 4)):
+        assert found[text][:2] == (anchor, pytest.approx(x))
+    rows = [found[text][2] for text in ("Last stretch", "Early", "A late one")]
+    assert 285 < rows[0] < 300 and list(np.diff(rows)) == pytest.approx([-14, -14])
+    # Above the line and above the lower limit of the band
+    assert 105 < found["Level"][2] < 120 and 195 < found["Middle"][2] < 210
+
+
+@pytest.mark.parametrize("name", RATES)
+@pytest.mark.parametrize("kwargs, message", [
+    ({"ref_lines": [gph.RefLine(90)]}, "RefLine.value must be a rate from 0 to 1; got 90"),
+    ({"ref_lines": [gph.RefLine(-0.1, axis="x")]}, "RefLine.value must be a rate"),
+    ({"ref_lines": [gph.RefLine("mean")]}, "statistics"),
+    ({"ref_bands": [gph.RefBand(0.5, 1.5)]}, "RefBand.end must be a rate"),
+    ({"ref_bands": [gph.RefBand("high")]}, "RefBand.start must be a rate from 0 to 1; got 'high'"),
+    ({"notes": [gph.Note("n", 0.5, 50)]}, "Note.y must be a rate"),
+    ({"notes": [gph.Note("n", "soon", 0.5)]}, "Note.x must be a rate"),
+])
+def test_rates_errors(name, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        RATES[name](**kwargs)
+
+
+@pytest.mark.parametrize("name", RATES)
+def test_rates_note_goes_where_it_fits(name):
+    def place(x, **kwargs):
+        mark = _layers(RATES[name](notes=[gph.Note("A note", x, 0.5, **kwargs)]), "text",
+                       "_gph_note_x")[0]["mark"]
+        return mark["align"], mark["baseline"]
+
+    assert place(0.2) == ("left", "middle")
+    assert place(0.95) == (("center", "top") if name == "roc" else ("right", "middle"))
+    assert place(0.2, position="top") == ("center", "bottom")
+
+
+@pytest.mark.parametrize("name, columns", [("roc", ("fpr", "tpr")),
+                                           ("precision_recall", ("recall", "precision"))])
+def test_rates_note_on_the_best_threshold_has_no_ring(name, columns):
+    spec = RATES[name](show_best=True).to_dict()
+    rows = next(rows for rows in spec["datasets"].values() if rows and "_gph_best" in rows[0])
+    best = next(row for row in rows if row["_gph_best"])
+    note = gph.Note("Best", *(round(best[column], 2) for column in columns), position="bottom")
+
+    def parts(**kwargs):
+        chart = RATES[name](notes=[note], **kwargs)
+        return (len(_layers(chart, "point", "_gph_note_x")),
+                _layers(chart, "text", "_gph_note_x")[0]["mark"]["dy"])
+
+    assert parts() == (1, 10)
+    assert parts(show_best=True) == (0, 16)  # after the ring of the chart
+
+
+@pytest.mark.parametrize("name", RATES)
+def test_rates_series_is_the_name_of_the_curve(name):
+    classes = np.tile([0, 1, 2], 30)
+    proba = np.full((90, 3), 0.2) + np.eye(3)[classes] * 0.4
+    fn = gph.roc_curve_chart if name == "roc" else gph.precision_recall_chart
+    chart = fn(classes, proba, **WIDE, ref_lines=[gph.RefLine(0.5, series=1, label="One")],
+               ref_bands=[gph.RefBand(0.2, 0.3, series="2")], notes=[gph.Note("n", 0, 0, series=0)])
+    text = "AUC" if name == "roc" else "AP"
+    layers = (_layers(chart, "rule", "_gph_ref") + _bands(chart)
+              + _layers(chart, "text", "_gph_note_x"))
+    colors = [layer["mark"]["color"]["expr"] for layer in layers]
+    assert colors == [f"scale('color', \"{i} ({text} = 1.000)\")" for i in (1, 2, 0)]
+
+
+@pytest.mark.parametrize("name", RATES)
+def test_rates_without_curves(name):
+    fn = gph.roc_curve_chart if name == "roc" else gph.precision_recall_chart
+    chart = fn([], [], show_best=True, ref_bands=[gph.RefBand(end=0.2)],
+               notes=[gph.Note("n", 0.2, 0.5)])
     vlc.vegalite_to_vega(chart.to_dict())

@@ -199,9 +199,9 @@ With hover off:
 
 The reference lines (`ref_lines=[gph.RefLine(...)]` in line, dual_axis, forecast, scatter,
 histogram, histogram_boxplot, dumbbell, boxplot, bar, grouped_bar, stacked_bar,
-percent_stacked_bar, waterfall, gantt, target_bar, feature_importance, extremes_line, bump and
-learning_curve) and the series lines (`line_dash` in line and dual_axis) take a named stroke or a
-list of px `[dash, gap, ...]`:
+percent_stacked_bar, waterfall, gantt, target_bar, feature_importance, extremes_line, bump,
+learning_curve, cluster, prediction_error, roc_curve and precision_recall) and the series lines
+(`line_dash` in line and dual_axis) take a named stroke or a list of px `[dash, gap, ...]`:
 
 | Stroke | Pattern (px) |
 |---|---|

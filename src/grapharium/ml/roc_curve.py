@@ -9,9 +9,10 @@ decision_function) and computes the curve with numpy, without scikit-learn. It d
 line_chart: that one groups by x (the ROC curve has vertical stretches, several points with the
 same x) and its tooltip is per x value, not per point.
 
-Layers, from bottom to top: chance diagonal, fill below each curve, curves (they carry the legend
-and the zoom/pan), marker of the best threshold, threshold points (they carry the hover, the click
-and the tooltip) and the point under the cursor or selected.
+Layers, from bottom to top: reference bands and lines, chance diagonal, fill below each curve,
+curves (they carry the legend and the zoom/pan), marker of the best threshold, texts of the bands
+and lines and notes, threshold points (they carry the hover, the click and the tooltip) and the
+point under the cursor or selected.
 """
 
 from collections.abc import Mapping, Sequence
@@ -22,6 +23,9 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
+    RefBand,
+    RefLine,
     ValueFormat,
     add_params,
     click_selection,
@@ -47,6 +51,7 @@ from grapharium.ml._binary import (
     parse_curves,
     position,
     ranked,
+    rate_annotations,
     thresholds_columns,
 )
 
@@ -106,6 +111,9 @@ def roc_curve_chart(
     show_legend: bool = True,
     legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     ROC curve of a classifier: for each threshold of the score, the false positive rate (x: FP /
@@ -202,6 +210,20 @@ def roc_curve_chart(
         another one highlights only that one, and a second click on the same one releases it
         (shift+click for several). A click on an empty space (next to the legend) or inside the
         data area clears the selection. Only with several curves.
+    ref_lines : reference lines (list of core.RefLine or dicts with its fields), at a rate from 0
+        to 1: horizontal at a TPR (the lowest one you accept) or vertical (axis="x") at an FPR (the
+        highest one). No statistics: the points of a curve are thresholds, not samples. See
+        core.RefLine.
+    ref_bands : shaded ranges below the curves (list of core.RefBand or dicts with its fields), of
+        TPR (axis="y", the default) or of FPR (axis="x"), from 0 to 1, e.g. the region that meets a
+        requirement. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        FPR in `x` and the TPR in `y`, e.g. the cutoff in use. Without `position`, the text goes to
+        the right of the point or, if it doesn't fit, below it. On the threshold marked by
+        show_best it has no ring of its own. See core.Note.
+
+    The texts of the lines and bands go at the bottom and on the right, where there are no curves.
+    `series` is the name of a curve (the model or the class) and only gives its color.
 
     A curve without positives or without negatives (e.g. a class without samples) has no ROC: it
     isn't drawn and its AUC is "n/a". No tooltip_fields: the input is arrays, not a DataFrame with
@@ -225,8 +247,22 @@ def roc_curve_chart(
     box = (Square.build(legend_order, legend_position if with_legend else None,
                         show_value_axis, y_title)
            if square else None)
-    x_enc = position("x", _FPR, x_title, axis_format, show_value_axis, show_grid, box)
-    y_enc = position("y", _TPR, y_title, axis_format, show_value_axis, show_grid, box)
+
+    def x_channel(field: str) -> alt.X:
+        return position("x", field, x_title, axis_format, show_value_axis, show_grid, box)
+
+    def y_channel(field: str) -> alt.Y:
+        return position("y", field, y_title, axis_format, show_value_axis, show_grid, box)
+
+    x_enc, y_enc = x_channel(_FPR), y_channel(_TPR)
+    best = data.loc[data[_BEST].astype(bool), [_FPR, _TPR]]
+    below, above = rate_annotations(
+        ref_lines, ref_bands, notes, x_channel=x_channel, y_channel=y_channel,
+        colors={n: theme.scale_color(legend_labels[n]) for n in names},
+        value_format=value_format, height=height, box=box, clip=clip,
+        rings=list(best.itertuples(index=False, name=None)) if show_best else [],
+        ring_size=_BEST_SIZE, beside="bottom", chart=_NAME,
+    )
 
     hover = hover_selection(_ROW)  # nearest: the threshold closest to the cursor
     click = click_selection(selection_name, [_CURVE, _THRESHOLD], nearest=True)
@@ -250,9 +286,9 @@ def roc_curve_chart(
         return alt.when(legend).then(alt.value(1)).otherwise(alt.value(_DIM_LEGEND))
 
     order = alt.Order(f"{_STEP}:Q")  # the line joins the points in threshold order
-    layers = []
+    layers = below
 
-    # 1. Chance diagonal (from (0, 0) to (1, 1)), below everything
+    # 1. Chance diagonal (from (0, 0) to (1, 1)), below the curves
     if show_chance:
         chance = pd.DataFrame({_FPR: [0.0, 1.0], _TPR: [0.0, 1.0]})
         layers.append(
@@ -288,7 +324,10 @@ def roc_curve_chart(
             .encode(x=x_enc, y=y_enc, color=color, opacity=opacity())
         )
 
-    # 5. Threshold points: they carry the hover, the click and the tooltip (nearest: the voronoi
+    # 5. Texts of the reference lines and bands, and the notes
+    layers += above
+
+    # 6. Threshold points: they carry the hover, the click and the tooltip (nearest: the voronoi
     #    copies them). Invisible unless show_points.
     tooltip = _tooltip(kind, x_title, y_title, value_format)
     points = alt.Chart(data).mark_point(filled=True, size=30, clip=clip).encode(
@@ -297,7 +336,7 @@ def roc_curve_chart(
     )
     layers.append(add_params(points, hover, click))
 
-    # 6. The point under the cursor (and those picked with a click), on top of everything
+    # 7. The point under the cursor (and those picked with a click), on top of everything
     focus = [{"param": hover.name, "empty": False}]
     if click is not None:
         focus.append({"param": click.name, "empty": False})

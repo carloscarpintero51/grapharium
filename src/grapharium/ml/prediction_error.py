@@ -17,18 +17,28 @@ with numpy, without scikit-learn: R², MAE and RMSE go in the legend. It draws w
 
 Layers, from bottom to top: the reference line (diagonal or zero) and those of scatter_chart
 (points, with the hover, the click, the legend and the zoom/pan; the point under the cursor or
-selected).
+selected). The bands of ref_bands go below the reference line, and the lines of ref_lines, between
+it and the points.
 """
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Literal
 
 import altair as alt
 import numpy as np
 import pandas as pd
 
-from grapharium.core import ChartWidth, ValueFormat, format_value
+from grapharium.core import (
+    ChartWidth,
+    Note,
+    RefBand,
+    RefLine,
+    ValueFormat,
+    as_list,
+    format_value,
+)
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
 from grapharium.core.legend import (
@@ -37,6 +47,7 @@ from grapharium.core.legend import (
     check_legend_position,
     is_horizontal,
 )
+from grapharium.core.reference import REF_STATS
 from grapharium.correlation.scatter import _nice_domain, scatter_chart
 from grapharium.ml._binary import (
     UNDEFINED,
@@ -105,6 +116,9 @@ def prediction_error_chart(
     show_legend: bool = True,
     legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Prediction error of a regression: predicted value against the actual one (or against the
@@ -192,6 +206,18 @@ def prediction_error_chart(
         bottom, where it wraps into several rows if it doesn't fit.
     legend_highlight : clicking the legend highlights that model and dims the others (shift+click
         for several; double click clears). Only with several models.
+    ref_lines : reference lines (list of core.RefLine or dicts with its fields), horizontal or
+        vertical (axis="x"), at a fixed value or at a statistic ("mean", "median", "min", "max") of
+        that axis: with `series`, that of a model; without it, that of all of them. Like the
+        metrics, it is computed with all the valid samples, also with subsample. See core.RefLine.
+    ref_bands : shaded ranges below the points (list of core.RefBand or dicts with its fields): in
+        "residuals", RefBand(-5, 5) is the error you accept; with axis="x", a range of predicted
+        values. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        predicted value in `x` and the one of the y axis (actual or residual) in `y`. See core.Note.
+
+    The lines, bands and notes count for the domain of the axes; in "actual_vs_predicted", for that
+    of both, which is the same.
 
     No tooltip_fields: the input is arrays, not a DataFrame with more columns (the name of each
     sample goes in sample_names).
@@ -214,20 +240,27 @@ def prediction_error_chart(
     labels = {model: _legend_label(model, scores[model], metrics, unnamed, value_format)
               for model in preds}
     data = _table(truth, preds, index, names, subsample, random_state)
+    lines, bands = as_list(ref_lines, RefLine), as_list(ref_bands, RefBand)
+    notes = as_list(notes, Note)
 
     residuals = kind == "residuals"
     y = _RESIDUAL if residuals else _ACTUAL
     with_color = len(preds) > 1 or bool(metrics)
     with_legend = show_legend and with_color
     square = square and not residuals
+    if subsample is not None and len(truth) > subsample:
+        every = _table(truth, preds, index, None, None, random_state)
+        lines = [_resolve_stat(line, every, y) for line in lines]
+    x_marks, y_marks = (_marks(lines, bands, notes, axis) for axis in ("x", "y"))
     if residuals:
         # The y axis always includes 0 (the reference line). Explicit domains: the line, extended
         # beyond the axes, must not widen them
-        y_domain = _nice_domain(pd.concat([data[y], pd.Series([0.0])]), None, None, False)
-        x_domain = _nice_domain(data[_PREDICTED], None, None, False)
+        y_domain = _nice_domain(pd.concat([data[y], pd.Series([0.0]), y_marks]), None, None,
+                                False)
+        x_domain = _nice_domain(pd.concat([data[_PREDICTED], x_marks]), None, None, False)
     else:
         # Same range on both axes: the diagonal goes from corner to corner
-        both = pd.concat([data[_PREDICTED], data[_ACTUAL]])
+        both = pd.concat([data[_PREDICTED], data[_ACTUAL], x_marks, y_marks])
         x_domain = y_domain = _nice_domain(both, None, None, False)
         x_axis_format = x_axis_format or axis_format
     tooltip_fields = [_ACTUAL if residuals else _RESIDUAL]
@@ -244,6 +277,7 @@ def prediction_error_chart(
         point_shape=point_shape, point_size=point_size, filled=filled,
         opacity=opacity, show_legend=with_legend, legend_position=legend_position,
         legend_highlight=legend_highlight and len(preds) > 1,
+        ref_lines=lines, ref_bands=bands, notes=notes,
     )
     if with_color and unnamed:
         _drop_tooltip(chart, _MODEL)  # a single unnamed model: nothing to say
@@ -254,13 +288,15 @@ def prediction_error_chart(
         box = _square(list(labels.values()), legend_position if with_legend else None,
                       show_value_axis, y_title, y_domain, axis_format)
         _place_square(chart, box)
+        box.fit(chart.layer)
     if with_legend:
         _legend_labels(chart, labels, legend_position, box)
 
     if show_reference and len(data):
-        base = chart.layer[0]
-        chart.layer.insert(0, _reference(base.encoding.x, base.encoding.y, data,
-                                         y, residuals, x_domain, zoom or pan))
+        points = next(layer for layer in chart.layer if layer.mark.type == "point")
+        # Above the bands, which go first
+        chart.layer.insert(len(bands), _reference(points.encoding.x, points.encoding.y, data, y,
+                                                  residuals, x_domain, zoom or pan))
     centered = square and with_legend and is_horizontal(legend_position)
     return center_legend(chart) if centered else chart
 
@@ -378,6 +414,27 @@ def _table(truth: np.ndarray, preds: dict[str, np.ndarray], index: np.ndarray,
             frame[_SAMPLE] = names[keep]
         frames.append(frame.dropna(subset=[_PREDICTED, _ACTUAL]))
     return pd.concat(frames)
+
+
+def _resolve_stat(line: RefLine, data: pd.DataFrame, y: str) -> RefLine:
+    """The line with its statistic already computed on all the samples: scatter_chart only receives
+    those drawn. Without data (or with an unknown model) it stays, and scatter_chart decides."""
+    if not isinstance(line.value, str) or line.value not in REF_STATS:
+        return line
+    rows = data if line.series is None else data[data[_MODEL] == line.series]
+    value = getattr(rows[_PREDICTED if line.axis == "x" else y], line.value)()
+    return line if pd.isna(value) else replace(line, value=float(value))
+
+
+def _marks(lines: list[RefLine], bands: list[RefBand], notes: list[Note], axis: str) -> pd.Series:
+    """Numbers of the lines, bands and notes on an axis, for its domain (the statistics are always
+    within the data)."""
+    values = [line.value for line in lines if line.axis == axis]
+    for band in bands:
+        if band.axis == axis:
+            values += [band.start, band.end]
+    values += [getattr(note, axis) for note in notes if pd.notna(note.x) and pd.notna(note.y)]
+    return pd.to_numeric(pd.Series(values, dtype=object), errors="coerce").dropna().astype(float)
 
 
 def _pair(domain: list[float] | None) -> tuple[float, float] | None:
