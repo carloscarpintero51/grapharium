@@ -120,6 +120,22 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "A line at a fixed level of the running total, a band over some steps (`axis=\"x\"`; without "
+    "it, over a range of values) and a note on one bar, joined to it by a line."
+)
+with show_code():
+    st.altair_chart(
+        gph.waterfall_chart(
+            quarters, x="quarter", y="nonfarm_change", totals=["2008"], total_label="2008-09",
+            value_format=",.0f", y_title="Jobs (thousands)",
+            ref_lines=[gph.RefLine(-5000, label="5 million jobs lost")],
+            ref_bands=[gph.RefBand("Q1 2008", "Q2 2009", axis="x", label="Recession")],
+            notes=[gph.Note("Largest fall", x="Q1 2009", y=-4200, distance=45)],
+        )
+    )
+
 st.subheader("Inverted colors")
 st.caption(
     "Monthly change in atmospheric CO2 during 2019; rising is bad here, so increases are "

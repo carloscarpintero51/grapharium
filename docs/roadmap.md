@@ -58,9 +58,17 @@ Two more annotations, used the same way as `RefLine`:
 - `RefBand`: a shaded range on an axis, such as a target range, a recession or a season.
 - `Note`: a short text anchored to a point of the chart.
 
-Available (`ref_bands` and `notes`) in every chart that takes `ref_lines`: line, forecast, dual axis,
-scatter, boxplot, histogram, histogram with boxplot, dumbbell and the bar charts (bar, grouped,
-stacked and percent stacked). Pending: the rest.
+The goal is to have both, and `ref_lines`, in every chart where marking a value, a range or a point
+helps to read it:
+
+- **Available:** line, forecast, dual axis, scatter, boxplot, histogram, histogram with boxplot,
+  dumbbell, the bar charts (bar, grouped, stacked and percent stacked), waterfall and gantt.
+- **Pending:** target bar and feature importance; extremes line, bump and learning curve; clusters,
+  prediction error, ROC and precision-recall.
+
+The rest are left out on purpose: they have no axes to mark (donut, gauge, radar, treemap, sankey,
+maps...), their color is the value (heatmap, confusion matrix) or they already have their own way to
+do it (the zones of the linear gauge, the threshold of the PCA variance).
 
 ### 5. Language and regional formats
 

@@ -457,7 +457,7 @@ def ref_layers(
         line = RefLine(**line) if isinstance(line, dict) else line
         if groups is None and line.series is not None:
             raise ValueError(f"{chart}: RefLine.series is not available here; got "
-                             f"{line.series!r}. Statistics use the value of the whole bar.")
+                             f"{line.series!r}. The statistics are those of all the bars.")
         lines.append(replace(line, axis=channel))
     return ref_line_layers(
         lines, x_channel=value_enc, y_channel=value_enc, x_kind="Q",
@@ -497,9 +497,9 @@ def bar_notes(
     labels : {category: [(value, px), ...]} with the labels at the ends of each bar (bar_labels),
         which the notes on that end leave in between. With bars by series,
         {(category, series): ...}.
-    spans : {category: (lowest, highest)} of marks that don't start at 0 (boxes, dumbbells), also
-        by (category, series). The notes go away from them, and those inside go to one side,
-        across the axis of values. None = bars, from 0.
+    spans : {category: (lowest, highest)} of marks that don't start at 0 (boxes, dumbbells, the
+        steps of a waterfall), also by (category, series). The notes go away from them, and those
+        inside go to one side, across the axis of values. None = bars, from 0.
     """
     vertical = orientation == "vertical"
     up, down, across = ("top", "bottom", "right") if vertical else ("right", "left", "top")
@@ -528,8 +528,12 @@ def bar_notes(
         else:
             beyond = down if value - start <= near else across
         note = replace(note, position=note.position or beyond)
+        middle = (start + end) / 2
         room = max((px for at, px in of(labels, note, [])
-                    if note.position == beyond and abs(at - value) <= _NOTE_NEAR * span), default=0)
+                    if note.position == beyond and abs(at - value) <= _NOTE_NEAR * span
+                    # In a very short mark, the label of its other end is on the other side
+                    and not (spans and ((beyond == up and at < middle)
+                                        or (beyond == down and at > middle)))), default=0)
         out.notes.append(note)
         out.rooms.append(room)
         need = room + note_size(note, "y" if vertical else "x")

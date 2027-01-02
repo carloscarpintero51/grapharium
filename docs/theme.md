@@ -198,8 +198,9 @@ With hover off:
 ## 7. Reference line strokes
 
 The reference lines (`ref_lines=[gph.RefLine(...)]` in line, dual_axis, forecast, scatter,
-histogram, histogram_boxplot, dumbbell, boxplot, bar, grouped_bar, stacked_bar and
-percent_stacked_bar) and the series lines (`line_dash` in line and dual_axis) take a named stroke or a list of px `[dash, gap, ...]`:
+histogram, histogram_boxplot, dumbbell, boxplot, bar, grouped_bar, stacked_bar,
+percent_stacked_bar, waterfall and gantt) and the series lines (`line_dash` in line and dual_axis)
+take a named stroke or a list of px `[dash, gap, ...]`:
 
 | Stroke | Pattern (px) |
 |---|---|

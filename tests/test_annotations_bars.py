@@ -1,5 +1,5 @@
-"""Bands (core.RefBand) and notes (core.Note) in the charts with a category axis: bars, boxplot and
-dumbbell."""
+"""Bands (core.RefBand) and notes (core.Note) in the charts with a category axis: bars, boxplot,
+dumbbell and waterfall."""
 
 import re
 
@@ -32,6 +32,8 @@ CHARTS = {
                                                                       **KW, **kw),
     "boxplot": lambda **kw: gph.boxplot_chart(DF, series="kind", **KW, **kw),
     "dumbbell": lambda **kw: gph.dumbbell_chart(DF, series="kind", **KW, **kw),
+    "waterfall": lambda **kw: gph.waterfall_chart(
+        TOTALS, total_label=None, **KW, **{"show_labels": False, **kw}),
 }
 SERIES = ["grouped_bar", "stacked_bar", "percent_stacked_bar", "boxplot", "dumbbell"]
 # Ten values per category, from 10 to 50, and a far one (an outlier) in "a"
@@ -275,7 +277,7 @@ def test_bars_left_out_by_max_bars():
 
 
 @pytest.mark.parametrize("name", ["bar", "grouped_bar", "stacked_bar", "percent_stacked_bar",
-                                  "boxplot"])
+                                  "boxplot", "waterfall"])
 def test_dates_are_found_as_dates_or_as_text(name):
     df = pd.DataFrame({"category": pd.date_range("2026-01-01", periods=3, freq="MS"),
                        "value": [1.0, 2.0, 3.0]})

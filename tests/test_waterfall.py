@@ -156,3 +156,36 @@ def test_invert_colors_swaps_increase_and_decrease(invert):
     colors = dict(zip(scale["domain"], scale["range"]))
     up, down = (theme.NEGATIVE, theme.POSITIVE) if invert else (theme.POSITIVE, theme.NEGATIVE)
     assert colors == {"Increase": up, "Decrease": down, "Total": theme.NEUTRAL}
+
+
+STEPS = pd.DataFrame({"category": ["Start", "Sales", "Costs", "Tax"],
+                      "value": [100.0, 80.0, -90.0, -1.0]})  # 100, 180, 90, 89
+
+
+def _note(step: str, value: float, **kwargs) -> dict:
+    """Mark of the text of a note."""
+    spec = gph.waterfall_chart(STEPS, totals=["Start"], width=400, height=300,
+                               notes=[gph.Note("note", step, value)], **kwargs).to_dict()
+    return next(layer["mark"] for layer in spec["layer"] if layer["mark"]["type"] == "text"
+                and "_gph_note_x" in spec["datasets"][layer["data"]["name"]][0])
+
+
+def test_note_goes_beyond_the_end_of_its_step():
+    plain = {"show_labels": False}
+    assert _note("Sales", 180, **plain)["dy"] == -10  # it goes up: above
+    assert _note("Costs", 90, **plain)["dy"] == 10  # it goes down to there: below
+    assert _note("Costs", 180, **plain)["dy"] == -10
+    assert _note("Costs", 130, **plain)["dx"] == 10  # inside: to one side
+    assert _note("Costs", 90, orientation="horizontal", **plain)["dx"] == -10
+
+
+def test_note_leaves_the_label_of_its_step_in_between():
+    assert _note("Sales", 180)["dy"] == -26  # the label is above the bar
+    assert _note("Costs", 90)["dy"] == 10  # and not below
+    # A bar below 0 has its label below, also if it is so short that both ends are close
+    down = pd.DataFrame({"category": ["a", "b"], "value": [-100.0, 1.0]})
+    spec = gph.waterfall_chart(down, width=400, height=300,
+                               notes=[gph.Note("note", "b", -99)]).to_dict()
+    text = next(layer["mark"] for layer in spec["layer"] if layer["mark"]["type"] == "text"
+                and "_gph_note_x" in spec["datasets"][layer["data"]["name"]][0])
+    assert text["dy"] == -10

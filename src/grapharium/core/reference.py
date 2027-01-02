@@ -130,7 +130,7 @@ def ref_line_layers(
         line = RefLine(**line) if isinstance(line, dict) else line
         value = _resolve(line, x_kind, values, groups, x_values)
         if value is not None:
-            text = _text(line, value, x_kind, value_format, date_format, x_format)
+            text = ref_line_text(line, value, x_kind, value_format, date_format, x_format)
             drawn.append((line, value, text))
     places = _outside_places(drawn) if outside else {}
     stacked = 0  # texts of vertical lines already written (each one moves down a row)
@@ -238,12 +238,12 @@ def _stat(
     return None if pd.isna(result) else float(result)
 
 
-def _text(
+def ref_line_text(
     line: RefLine,
     value: Any,
     x_kind: AxisKind,
-    value_format: str,
-    date_format: str,
+    value_format: str = ",.2f",
+    date_format: str = "%b %d, %Y",
     x_format: str | None = None,
 ) -> str:
     """Text of the line: "label", "value" or "label: value" ("" = no text)."""

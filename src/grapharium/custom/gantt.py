@@ -2,26 +2,34 @@
 Gantt chart: tasks as pills over a date axis at the top, with optional progress, icon and title
 inside each bar and the line of today's date.
 
-Layers, from bottom to top: the whole bar (translucent if there is progress), the completed stretch
-(opaque, only in unfinished tasks), the today line, the icons, the titles and the today label. All
-the layers carry the tooltip, so the text and the icon don't take the cursor away from the bar.
+Layers, from bottom to top: the bands, the whole bar (translucent if there is progress), the
+completed stretch (opaque, only in unfinished tasks), the today line and the reference lines, the
+icons, the titles, the today label, the texts of the lines and bands and the notes. The layers of
+the tasks carry the tooltip, so the text and the icon don't take the cursor away from the bar.
 
 Tasks that share a row (`row`) and overlap in time go in sub-rows (lanes), computed in pandas; the
-name of the row is centered among them.
+name of the row is centered among them. The today label and the texts of the lines and bands go in
+empty rows above the tasks, spread in the same way.
 """
 
+import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 import altair as alt
 import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
     Palette,
+    RefBand,
+    RefLine,
     add_params,
+    as_list,
     escape_field,
     format_value,
     build_tooltip,
@@ -30,7 +38,13 @@ from grapharium.core import (
     grid_kwargs,
     hover_selection,
     legend_selection,
+    note_layers,
+    note_size,
+    ref_band_layers,
+    ref_line_layers,
+    ref_line_text,
     scale_selection,
+    text_width,
 )
 from grapharium.core import theme
 from grapharium.core.icons import icon_path
@@ -54,7 +68,11 @@ _NO_ELLIPSIS = " "
 _NO_ELLIPSIS_PX = _FONT_SIZE * 0.28
 _MIN_LABEL_PX = 14  # below this free space the title isn't drawn
 _TODAY_BOX_H = 18  # height of the today label
+_TODAY_BOX_W = round(len("Today") * 11 * _CHAR_PX) + 12  # and its width
 _PROGRESS_GAP = 6  # separation between the end of the bar and its percentage (outside)
+_LABEL_GAP = 4  # separation between a reference line (or the start of a band) and its text
+_LEGEND_GAP = 12  # separation between the legend and the texts beyond the data area
+_ASSUMED_WIDTH = 600  # width of the data area with width="container", to place the texts
 
 # Opacities
 _PENDING = 0.28  # pending stretch of a task with progress
@@ -69,8 +87,11 @@ _LEGEND_PARAM = "gph_gantt_legend"
 # Separator of the identifier of each sub-row (it doesn't appear in normal text)
 _SEP = chr(0x2063)  # invisible Unicode separator
 
-# Empty sub-row at the top, where the today label goes (without a name or a separator)
+# Empty sub-row at the top, where the today label goes (without a name or a separator). If the texts
+# of the lines and bands don't fit next to it, there are more above (_top_slot).
 _TOP_SLOT = _SEP.join(["", "top", "0", "0"])
+
+_DAY = pd.Timedelta(days=1)
 
 # Internal columns
 _ID = "_gph_id"
@@ -142,6 +163,9 @@ def gantt_chart(
     selection_name: str | None = None,
     zoom: bool = False,
     pan: bool = False,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Gantt chart: one pill per task, from its start date to its end date, over a date axis at the
@@ -235,6 +259,24 @@ def gantt_chart(
         event.selection[selection_name] -> [{task: value}]. None = no selection.
     zoom : mouse wheel zoom on the date axis (double click resets it).
     pan : drag to move along the date axis (double click resets it).
+    ref_lines : reference lines on a date (list of core.RefLine or dicts with its fields): a
+        deadline, a launch... They are always vertical, whatever RefLine.axis is, and go at the
+        start of that day, like the today line: for a deadline that includes the day, use the next
+        one. Their text goes in an empty row above the tasks. `series` gives them the color of a
+        group of `color`. Statistics ("mean"...) are not available. See core.RefLine.
+    ref_bands : shaded ranges of dates behind the bars (list of core.RefBand or dicts with its
+        fields): holidays, a phase of the plan... Like in the tasks, both days are included (the same
+        one twice = that day). They are always vertical, whatever RefBand.axis is, with their text
+        next to those of the lines. `series` gives them the color of a group of `color`. See
+        core.RefBand.
+    notes : short texts anchored to a task (list of core.Note or dicts with its fields), with a date
+        in `x` and the name of the task in `y` (if several have it, the closest to that date).
+        Without `position`, the text goes to the right of the bar from its last day on, to the left
+        before its start and, on the other days, above it (or below, if only that row is free). A
+        note on a task that isn't in the chart isn't drawn; with legend_zoom, those of the hidden
+        tasks are hidden too. See core.Note.
+
+    The lines, bands and notes out of the dates of the tasks extend the date axis.
     """
     extra = [color, *(tooltip_fields or [])]
     data, slots = _prepare(df, task, start, end, row, progress, label, icon, extra)
@@ -246,8 +288,6 @@ def gantt_chart(
     row_labels = row is not None or not show_labels  # without row, the title goes in the bar
     today_ts = _today(today)
     today_fill = theme.own_color(today_color, theme.NEGATIVE, "today_color")
-    if today_ts is not None:
-        slots = [_TOP_SLOT, *slots]  # empty sub-row at the top for the today label
     has_color = color is not None
     if has_color:
         data[color] = data[color].astype(str).where(data[color].notna())
@@ -268,6 +308,14 @@ def gantt_chart(
     if corner_radius is not None and corner_radius < 0:
         raise ValueError(f"corner_radius must be >= 0, got {corner_radius!r}")
     bar_h = max(4, round(row_height * _BAR_RATIO))
+    groups = _first_seen(data[color_field]) if has_color else []
+    group_colors = {group: theme.scale_color(group) for group in groups} or None
+    marks = _place_annotations(
+        as_list(ref_lines, RefLine), as_list(ref_bands, RefBand), as_list(notes, Note), data, task,
+        slots, today_ts, group=color, colors=group_colors or {}, date_format=date_format,
+        row_height=row_height, bar_h=bar_h,
+        plot_px=width if isinstance(width, int) else _ASSUMED_WIDTH)
+    slots = [*marks.top_slots, *slots]
     radius = bar_h / 2 if corner_radius is None else min(corner_radius, bar_h / 2)
     clip = zoom or pan
 
@@ -286,8 +334,14 @@ def gantt_chart(
     zoom_param = scale_selection(zoom, pan, encodings=["x"])
 
     x_axis = alt.Axis(orient="top", domain=False, ticks=False, labelPadding=8,
-                      **_time_ticks(data, axis_format, time_unit), **grid_kwargs(vertical_grid))
-    x = alt.X(f"{_START}:T", title=None, axis=x_axis)
+                      **_time_ticks(data, axis_format, time_unit,
+                                    [*marks.days, *(placed.day for placed in marks.notes)]),
+                      **grid_kwargs(vertical_grid))
+
+    def x_at(column: str) -> alt.X:
+        return alt.X(f"{column}:T", title=None, axis=x_axis)
+
+    x = x_at(_START)
     y = alt.Y(
         f"{_SLOT}:N", sort=slots, title=row_title,
         # With legend_zoom and `row`, fixed domain: the rows stay even if they become empty (a row
@@ -305,12 +359,12 @@ def gantt_chart(
                 f"split(datum.value, '{_SEP}')[1] == '0' ? 1 : 0"),
         ),
     )
-    groups = _first_seen(data[color_field]) if has_color else []
     scale = _color_scale(palette, groups, legend_zoom) if has_color else {}
     color_enc = alt.Color(
         f"{escape_field(color_field)}:N", title=None,
         sort=None if "domain" in scale or not has_color else groups,
-        legend=(_legend(scale.get("domain", groups), legend_position)
+        legend=(_legend(scale.get("domain", groups), legend_position,
+                        marks.legend_offset(legend_position))
                 if with_legend else None),
         scale=alt.Scale(**scale) if scale else alt.Undefined,
     )
@@ -378,7 +432,10 @@ def gantt_chart(
         ),
         hover, click, zoom_param, legend,  # the legend, on the first layer with color
     )
-    layers = [bar]
+    on_dates = {"x_channel": x_at, "y_channel": lambda _: y, "x_kind": "T",
+                "series_colors": group_colors, "clip": clip}
+    bands, _ = ref_band_layers(marks.bands, **on_dates)
+    layers = [*bands, bar]
 
     if progress and show_labels:
         # 2. Title of the unfinished tasks, in the color of the series (readable over the
@@ -400,13 +457,15 @@ def gantt_chart(
         layers.append(done.encode(x=x, y=y, color=color_enc, opacity=opacity,
                                   tooltip=tooltip))
 
-    # 4. Today line (above the bars, below the texts)
+    # 4. Today line and reference lines (above the bars, below the texts)
     if today_ts is not None:
-        today_df = pd.DataFrame({_START: [today_ts], _SLOT: [_TOP_SLOT]})
+        today_df = pd.DataFrame({_START: [today_ts], _SLOT: [marks.today_slot]})
         layers.append(
             alt.Chart(today_df).mark_rule(color=today_fill, strokeWidth=1.5, clip=clip)
             .encode(x=x)
         )
+    rules, _ = ref_line_layers(marks.lines, **on_dates, values=pd.Series(dtype=float))
+    layers += rules
 
     # 5. Icons: at the start of the bar, if they fit
     if icon and show_labels:
@@ -446,16 +505,14 @@ def gantt_chart(
                 fill=alt.ExprRef(f"{outside} ? {series} : ({inside_fill})"),
                 fillOpacity=alt.ExprRef(
                     f"{outside} || {bar_px} >= datum.{_PCT_PX} + {_PAD * 2} ? 1 : 0"),
-            ).encode(x=alt.X(f"{_END}:T", title=None, axis=x_axis), y=y,
-                     text=f"{_PCT}:N", opacity=opacity, tooltip=tooltip)
+            ).encode(x=x_at(_END), y=y, text=f"{_PCT}:N", opacity=opacity, tooltip=tooltip)
         )
 
     # 8. Today label: box (red or today_color) with the text, attached to the line at the top
     if today_ts is not None:
-        box_w = round(len("Today") * 11 * _CHAR_PX) + 12
         layers.append(
             alt.Chart(today_df).mark_bar(color=today_fill, cornerRadius=3, clip=clip,
-                                         height=_TODAY_BOX_H, x2Offset=box_w)
+                                         height=_TODAY_BOX_H, x2Offset=_TODAY_BOX_W)
             .encode(x=x, x2=alt.X2(f"{_START}:T"), y=y)
         )
         layers.append(
@@ -465,18 +522,50 @@ def gantt_chart(
             ).encode(x=x, y=y, text=alt.value("Today"))
         )
 
-    # 9. Nothing visible: it stretches the date axis to whole periods. As a layer and not as a fixed
-    #    domain, so that it follows legend_zoom. Without stroke it doesn't catch the cursor.
+    # 9. Texts of the lines and bands, in the rows above the tasks, and notes
+    for text in marks.texts:
+        layers.append(
+            alt.Chart(pd.DataFrame({_START: [text.start or text.end], _END: [text.end],
+                                    _SLOT: [text.slot], _LABEL: [text.text]}))
+            .mark_text(**_text_side(text), baseline="middle", fontSize=11, color=text.color,
+                       clip=clip)
+            .encode(x=x, y=y, text=f"{_LABEL}:N")
+        )
+    for placed in marks.notes:
+        # Same column of rows as the tasks: with another one, Vega-Lite would lose their order
+        for layer in note_layers([placed.note], **on_dates, y_kind="N", y_field=_SLOT,
+                                 rooms=[placed.room], series_shift=lambda _: f"{placed.shift:g}"):
+            if legend_zoom:  # the note goes with its task
+                layer.data = layer.data.assign(**{color_field: [placed.group]})
+                layer = layer.transform_filter(legend)
+            layers.append(layer)
+    if marks.top_slots and not (today_ts is not None and len(marks.top_slots) == 1):
+        # Nothing visible: a row above the tasks exists even if a note only needs its space
+        layers.append(alt.Chart(pd.DataFrame({_SLOT: marks.top_slots}))
+                      .mark_rule(strokeWidth=0).encode(y=y))
+
+    # 10. Nothing visible: it stretches the date axis to whole periods. As a layer and not as a fixed
+    #     domain, so that it follows legend_zoom. Without stroke it doesn't catch the cursor.
     if time_unit != "auto":
         def whole_periods(chart: alt.Chart) -> alt.Chart:
             return chart.mark_rule(strokeWidth=0, clip=clip).encode(
-                x=alt.X(f"{_FROM}:T", title=None, axis=x_axis), x2=f"{_TO}:T")
+                x=x_at(_FROM), x2=f"{_TO}:T")
 
         data[_FROM], data[_TO] = _period(data[_START], data[_LAST], time_unit)
         layers.append(whole_periods(base))
         if today_ts is not None:
             today_df[_FROM], today_df[_TO] = _period(today_df[_START], today_df[_START], time_unit)
             layers.append(whole_periods(alt.Chart(today_df)))
+        if marks.days:
+            edges = pd.DataFrame({_START: [min(marks.days)], _LAST: [max(marks.days)]})
+            edges[_FROM], edges[_TO] = _period(edges[_START], edges[_LAST], time_unit)
+            layers.append(whole_periods(alt.Chart(edges)))
+        if marks.notes:
+            days = pd.DataFrame({_START: [placed.day for placed in marks.notes],
+                                 color_field: [placed.group for placed in marks.notes]})
+            days[_FROM], days[_TO] = _period(days[_START], days[_START], time_unit)
+            noted = alt.Chart(days)
+            layers.append(whole_periods(noted.transform_filter(legend) if legend_zoom else noted))
 
     chart_height = height if height is not None else alt.Step(row_height)
     return finalize(alt.layer(*layers), width=width, height=chart_height, title=title)
@@ -543,6 +632,242 @@ def _prepare(df, task, start, end, row, progress, label, icon, extra):
     return data, slots
 
 
+@dataclass
+class _Text:
+    """Text of a reference line or a band, in a row above the tasks."""
+
+    text: str
+    start: pd.Timestamp | None  # of the band (None = without a start); in a line, its date
+    end: pd.Timestamp  # of the band (its start if it has no end); in a line, its date
+    wide: float  # px it takes, with its margins
+    color: Any
+    slot: str
+
+
+@dataclass
+class _TaskNote:
+    """A note with its date and its row, ready for note_layers."""
+
+    note: Note
+    day: pd.Timestamp
+    group: Any  # group of its task in `color`
+    shift: float = 0  # px from the center of the row to the edge of the bar where the note is
+    room: float = 0  # px already taken next to the bar (its progress percentage)
+
+
+@dataclass
+class _Annotations:
+    """Reference lines, bands and notes of the chart, ready to draw (_place_annotations)."""
+
+    lines: list[RefLine] = field(default_factory=list)
+    bands: list[RefBand] = field(default_factory=list)  # without text
+    texts: list[_Text] = field(default_factory=list)
+    notes: list[_TaskNote] = field(default_factory=list)
+    days: list[pd.Timestamp] = field(default_factory=list)  # those of the lines and bands
+    top_slots: list[str] = field(default_factory=list)  # rows above the tasks, from the top
+    today_slot: str = _TOP_SLOT
+    beyond: dict[str, float] = field(default_factory=dict)  # px out of the data area, by side
+
+    def legend_offset(self, position: LegendPosition) -> float | None:
+        """Offset of the legend (px) so it doesn't cover the texts of its side. None = Vega's."""
+        px = self.beyond.get(position, 0)
+        return round(px) + _LEGEND_GAP if px > 0 else None
+
+
+def _place_annotations(
+    lines: list[RefLine], bands: list[RefBand], notes: list[Note], data: pd.DataFrame, task: str,
+    slots: list[str], today: pd.Timestamp | None, *, group: str | None, colors: dict,
+    date_format: str, row_height: float, bar_h: float, plot_px: float,
+) -> _Annotations:
+    """
+    Places the annotations: the date and the row of each one, and the rows above the tasks that
+    their texts need (and the today label) so that they don't overlap.
+
+    data, slots : output of _prepare. group : its column with the group of each task (None = there
+        are no groups). colors : color of each group.
+    plot_px : width of the data area. With width="container" it is only an estimate: in a much
+        narrower chart, two texts with close dates may touch.
+    """
+    out = _Annotations()
+    labels = []  # (text, line or band, its start, its end)
+    for line in lines:
+        line = replace(line, axis="x", value=_date(line.value, "RefLine.value"))
+        out.lines.append(line)
+        out.days.append(line.value.normalize())
+        text = ref_line_text(line, line.value, "T", date_format=date_format)
+        labels.append((text, line, line.value, line.value))
+    for band in bands:
+        limits = [None if value is None else _date(value, f"RefBand.{name}").normalize()
+                  for name, value in (("start", band.start), ("end", band.end))]
+        if None not in limits:
+            limits.sort()
+        out.days += [day for day in limits if day is not None]
+        start, end = limits
+        end = None if end is None else end + _DAY  # its last day is included, like in the tasks
+        out.bands.append(replace(band, axis="x", start=start, end=end, label=None))
+        labels.append((band.label, band, start, end))
+
+    tasks = pd.DataFrame({
+        "name": data[task].astype(str), "row": data[_SLOT].map({s: i for i, s in enumerate(slots)}),
+        "first": _naive(data[_START]), "last": _naive(data[_LAST]), "next": _naive(data[_NEXT]),
+        "percent": data[_PCT_PX] if _PCT_PX in data else 0.0,
+        "group": data[group] if group else None, "slot": data[_SLOT],
+    })
+    on_tasks = []
+    for note in notes:
+        if pd.isna(note.x) or pd.isna(note.y):
+            continue
+        day = _date(note.x, "Note.x").normalize()
+        same = tasks[tasks["name"] == str(note.y)]
+        if len(same):
+            away = (same["first"] - day).clip(lower=_DAY * 0) + (day - same["last"]).clip(
+                lower=_DAY * 0)
+            on_tasks.append((note, day, same.loc[away.idxmin()]))
+
+    # Position of each date in px, to know which texts fit
+    dates = [*tasks["first"], *(tasks["last"] + _DAY), *out.days, *(day for _, day, _ in on_tasks)]
+    if today is not None:
+        today = _naive(today)
+        dates.append(today)
+    first = min(dates, default=pd.Timestamp(0))
+    day_px = plot_px / max((max(dates, default=first) - first) / _DAY, 1)
+
+    def px(at: pd.Timestamp) -> float:
+        return (at - first) / _DAY * day_px
+
+    used: list[list[tuple[float, float]]] = []  # px taken in each row above, from the lowest one
+    beyond_right, beyond_bottom = [0.0], [0.0]  # px of the texts out of the data area
+
+    def is_free(row: int, left: float, right: float) -> bool:
+        """Whether a row of tasks has nothing in that stretch (there is none beyond the ends)."""
+        there = tasks[tasks["row"] == row]
+        return all(right <= px(a) or left >= px(b + _DAY)
+                   for a, b in zip(there["first"], there["last"]))
+
+    def take(row: int, left: float, right: float) -> str:
+        used.extend([] for _ in range(row + 1 - len(used)))
+        used[row].append((left, right))
+        beyond_right.append(right - plot_px)
+        return _top_slot(row)
+
+    def free_row(left: float, right: float) -> int:
+        """The lowest row above the tasks with that stretch free."""
+        return next((i for i, row in enumerate(used)
+                     if all(right <= a or left >= b for a, b in row)), len(used))
+
+    # The notes go first: their row is given
+    for note, day, of in on_tasks:
+        placed = _place_note(note, day, of, px, is_free, bar_h)
+        out.notes.append(placed)
+        position, at = placed.note.position, px(placed.note.x)
+        if position == "right":
+            beyond_right.append(at + placed.room + note_size(note, "x") - plot_px)
+        if position not in ("top", "bottom"):
+            continue
+        half = _half_width(note)
+        beyond_right.append(at + half - plot_px)
+        rows = of["row"] if position == "top" else len(slots) - 1 - of["row"]
+        over = abs(placed.shift) + note_size(note, "y") - (rows + 0.5) * row_height
+        if position == "bottom":
+            beyond_bottom.append(over)
+        else:
+            for row in range(math.ceil(max(over, 0) / row_height)):
+                take(row, at - half, at + half)
+    if today is not None:
+        left, right = px(today), px(today) + _TODAY_BOX_W + _LABEL_GAP
+        out.today_slot = take(free_row(left, right), left, right)
+    labels = [label for label in labels if label[0]]
+    for text, item, start, end in sorted(labels, key=lambda label: label[2] or label[3]):
+        wide = text_width(text) + 2 * _LABEL_GAP
+        end = end or start
+        # Same side as in the drawing (_text_side)
+        before_end = start is None or (px(start) + wide > plot_px and px(end) >= wide)
+        left = px(end) - wide if before_end else px(start)
+        slot = take(free_row(left, left + wide), left, left + wide)
+        color = item.color or colors.get(item.series) or theme.NEUTRAL
+        out.texts.append(_Text(text, start, end, wide, color, slot))
+
+    out.top_slots = [_top_slot(row) for row in reversed(range(len(used)))]
+    out.beyond = {"right": max(beyond_right), "bottom": max(beyond_bottom)}
+    return out
+
+
+def _place_note(
+    note: Note, day: pd.Timestamp, of: pd.Series, px: Callable[[pd.Timestamp], float],
+    is_free: Callable[[int, float, float], bool], bar_h: float,
+) -> _TaskNote:
+    """
+    The note on its task (`of`), with the side of its text and its exact point: on the edge of the
+    bar, so that it doesn't cover its title, and in the middle of its day or, in the last one, at the
+    end of the bar.
+
+    px : position of a date. is_free : whether a row has nothing between two positions. bar_h :
+        height of the bar.
+    """
+    first, last, end = of["first"], of["last"], of["last"] + _DAY
+    percent = of["percent"] + _PROGRESS_GAP if of["percent"] and day == last else 0
+    at = day + _DAY / 2
+    position = note.position
+    if position is None:
+        wide = percent + note_size(note, "x")
+        fits_right = pd.isna(of["next"]) or px(of["next"]) - px(max(day, end)) >= wide
+        around = px(at) - _half_width(note), px(at) + _half_width(note)
+        if day < first and px(day) >= wide:
+            position = "left"
+        elif day >= last and fits_right:
+            position = "right"
+        else:
+            above, below = (is_free(of["row"] + step, *around) for step in (-1, 1))
+            position = "bottom" if below and not above else "top"
+    if position == "right" and day == last:
+        at = end
+    elif position == "left" and day == first:
+        at = first
+    edge = {"top": -bar_h / 2, "bottom": bar_h / 2}.get(position, 0) if first <= day <= last else 0
+    return _TaskNote(replace(note, x=at, y=of["slot"], position=position), day, of["group"], edge,
+                     percent if position == "right" else 0)
+
+
+def _text_side(text: _Text) -> dict:
+    """
+    Mark properties with the side of the text of a line or a band: on the right of its start or, if
+    it doesn't fit up to the right edge (or there is no start), on the left of its end. Vega decides
+    it, with the real width of the chart and following the zoom and legend_zoom.
+    """
+    if text.start is None:
+        return {"align": "right", "dx": -_LABEL_GAP}
+    start, end = f"scale('x', datum.{_START})", f"scale('x', toDate(datum.{_END}))"
+    before_end = f"({start} + {text.wide:g} > width && {end} >= {text.wide:g})"
+    return {"align": alt.ExprRef(f"{before_end} ? 'right' : 'left'"),
+            "dx": alt.ExprRef(f"{before_end} ? {end} - {start} - {_LABEL_GAP} : {_LABEL_GAP}")}
+
+
+def _half_width(note: Note) -> float:
+    """Half the width (px) of the text of a note, estimated."""
+    return max(map(text_width, str(note.text).split("\n"))) / 2
+
+
+def _top_slot(row: int) -> str:
+    """Identifier of a row above the tasks (0 = the lowest one)."""
+    return _SEP.join(["", f"top{row}", "0", "0"]) if row else _TOP_SLOT
+
+
+def _date(value: Any, name: str) -> pd.Timestamp:
+    """`value` as a date, with a clear error if it isn't one."""
+    try:
+        found = pd.Timestamp(value)
+    except (TypeError, ValueError):
+        found = pd.NaT
+    if pd.isna(found):
+        raise ValueError(f"gantt_chart: {name} must be a date; got {value!r}")
+    return _naive(found)
+
+
+def _naive(dates: Any) -> Any:
+    """A date, or a column of them, without its time zone, to compare it with the others."""
+    return getattr(dates, "dt", dates).tz_localize(None)
+
+
 def _done_path(bar_px: str, done_px: str, bar_h: float, radius: float) -> str:
     """
     Vega expression with the SVG path (in px, from the start of the bar and its vertical center) of
@@ -588,8 +913,10 @@ def _period(first: pd.Series, last: pd.Series, time_unit: str) -> tuple[pd.Serie
     return first.dt.to_period(freq).dt.start_time, (last.dt.to_period(freq) + 1).dt.start_time
 
 
-def _time_ticks(data: pd.DataFrame, axis_format: str | None, time_unit: str) -> dict:
-    """Format and ticks of the date axis: by `time_unit` or according to the range of the tasks."""
+def _time_ticks(data: pd.DataFrame, axis_format: str | None, time_unit: str,
+                marked: Sequence[pd.Timestamp] = ()) -> dict:
+    """Format and ticks of the date axis: by `time_unit` or according to the range of the tasks and
+    of the `marked` days (those of the annotations)."""
     if time_unit != "auto":
         _, unit, step, label_format = _UNITS[time_unit]
         start = "scale('x', datum.value)"
@@ -606,9 +933,10 @@ def _time_ticks(data: pd.DataFrame, axis_format: str | None, time_unit: str) -> 
         }
     if axis_format:
         return {"format": axis_format}
-    if data.empty:
+    dates = [*_naive(data[_START]), *_naive(data[_END]), *marked]
+    if not dates:
         return {}
-    days = (data[_END].max() - data[_START].min()).days
+    days = (max(dates) - min(dates)).days
     if days <= 120:
         return {"format": "%b %d", "tickCount": "week"}
     if days <= 730:
@@ -628,11 +956,13 @@ def _first_seen(values: pd.Series) -> list:
     return list(dict.fromkeys(values.dropna()))
 
 
-def _legend(groups: list, position: LegendPosition) -> alt.Legend:
+def _legend(groups: list, position: LegendPosition, offset: float | None) -> alt.Legend:
     """Legend in a single row (at the top, above the date axis, or at the bottom) or, at the
-    sides, in a column."""
+    sides, in a column. offset : px from the data area (None = Vega's)."""
     layout = (dict(direction="horizontal", columns=max(1, len(groups)), columnPadding=16)
               if is_horizontal(position) else dict(direction="vertical", columns=1))
+    if offset is not None:
+        layout["offset"] = offset
     return alt.Legend(orient=position, symbolType="circle", symbolSize=90, labelFontSize=11,
                       **layout)
 
