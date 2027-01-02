@@ -63,6 +63,21 @@ with show_code():
         gph.prediction_error_chart(mpg, linear, kind="residuals", sample_names=cars["Name"])
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "A band over the error you accept, a line at the average prediction and a note on the largest "
+    "miss. Bands and lines also go on the predicted values, with `axis=\"x\"`."
+)
+with show_code():
+    st.altair_chart(
+        gph.prediction_error_chart(
+            mpg, linear, kind="residuals", sample_names=cars["Name"],
+            ref_lines=[gph.RefLine("mean", axis="x", label="Average car")],
+            ref_bands=[gph.RefBand(-5, 5, label="Within 5 mpg")],
+            notes=[gph.Note("Mazda GLC", x=28.07, y=18.53, position="right")],
+        )
+    )
+
 st.subheader("Compare models")
 st.caption(
     "A dict with the predictions of each model draws one color per model, with its "

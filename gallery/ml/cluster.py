@@ -88,6 +88,27 @@ st.caption(
 with show_code():
     st.altair_chart(gph.cluster_chart(noise, dbscan_labels, height=420))
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "With two features the axes keep their units. Notes name the clusters: on a centroid, the text "
+    "goes after its cross. A line can be a statistic of all the points or, with `series`, of one "
+    "cluster; the band is a range of values."
+)
+with show_code():
+    st.altair_chart(
+        gph.cluster_chart(
+            penguins, "cluster", features=["Flipper Length (mm)", "Beak Length (mm)"],
+            ref_lines=[gph.RefLine("mean", axis="x", label="Average flipper", show_value=True)],
+            ref_bands=[gph.RefBand(start=50, label="Long beaks")],
+            notes=[
+                gph.Note("Mostly Gentoo", x=217.2, y=47.5, position="bottom", distance=110),
+                gph.Note("Mostly Adelie", x=188.4, y=38.2, position="bottom", distance=65),
+                gph.Note("Mostly Chinstrap", x=196.9, y=47.5, position="left", distance=130),
+            ],
+            height=420,
+        )
+    )
+
 st.subheader("Choosing k")
 st.caption(
     "Not a cluster_chart: the k-means inertia for k = 1 to 8. The bend (the "

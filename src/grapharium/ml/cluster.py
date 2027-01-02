@@ -12,19 +12,32 @@ the fitted model (labels_ or predict). It draws with scatter_chart and adds laye
 centroids of each cluster and, optionally, the loadings (biplot: one arrow per variable with its
 weight in the two components).
 
-Layers, from bottom to top: those of scatter_chart (points, with the hover, the click, the legend
-and the zoom/pan), loadings (arrow, tip and name), centroids, and the rest of scatter_chart (the
-point under the cursor or selected, labels).
+Layers, from bottom to top: those of scatter_chart (reference bands and lines; points, with the
+hover, the click, the legend and the zoom/pan), loadings (arrow, tip and name), centroids, and the
+rest of scatter_chart (the point under the cursor or selected, labels, texts of the bands and lines,
+notes).
 """
 
+import math
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, Literal
 
 import altair as alt
 import numpy as np
 import pandas as pd
 
-from grapharium.core import ChartWidth, ValueFormat, build_tooltip, escape_field
+from grapharium.core import (
+    ChartWidth,
+    Note,
+    RefBand,
+    RefLine,
+    ValueFormat,
+    as_list,
+    build_tooltip,
+    escape_field,
+    note_layers,
+)
 from grapharium.core import theme
 from grapharium.core.formatting import Palette
 from grapharium.core.legend import LegendPosition, check_legend_position
@@ -54,6 +67,7 @@ _LABEL_GAP = 1.08  # the name of the variable, a bit beyond the tip
 _ARROW_SIZE = 70  # area of the arrow tip in px²
 _CENTROID_STROKE = 1.5
 _DIM = 0.15  # opacity of the centroids of the clusters that aren't highlighted (that of scatter)
+_NEAR = 0.01  # a note this close to a centroid (share of the range) is on it: usually rounded
 
 
 def cluster_chart(
@@ -95,6 +109,9 @@ def cluster_chart(
     max_loadings: int | None = 8,
     show_labels: bool = False,
     max_labels: int | None = None,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Clusters in 2D: one point per row, colored by its cluster, with the centroid of each one. With
@@ -193,6 +210,17 @@ def cluster_chart(
         all of them.
     show_labels : writes the `label` of each point next to it (it requires `label`).
     max_labels : with show_labels, writes only the n points farthest from the center.
+    ref_lines : reference lines (list of core.RefLine or dicts with its fields), horizontal or
+        vertical (axis="x"), at a fixed value or at a statistic ("mean", "median", "min", "max") of
+        that axis: with `series`, that of a cluster, by its label (RefLine("mean", axis="x",
+        series=0) goes through its centroid); without it, that of all the points. See core.RefLine.
+    ref_bands : shaded ranges of one of the axes, below the points (list of core.RefBand or dicts
+        with its fields). See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), e.g. to
+        name a cluster. On a centroid there is no ring: its cross marks the point. See core.Note.
+
+    The positions of the lines, bands and notes are in the units of the chart: with PCA, those of
+    the components, which the tooltip gives.
 
     No tooltip with the original variables by default: with many of them it doesn't fit;
     `tooltip_fields` picks which ones.
@@ -233,6 +261,10 @@ def cluster_chart(
     points = data.drop(columns=[n for n in names if n not in wanted])
     points[x], points[y] = scores[:, 0], scores[:, 1]
     color = cluster_col if cluster is not None else None
+    lines, bands, notes = (
+        [_with_series(item, noise_label) for item in as_list(items, cls)]
+        for items, cls in ((ref_lines, RefLine), (ref_bands, RefBand), (notes, Note))
+    )
 
     chart = scatter_chart(
         points, x=x, y=y, color=color, label=label, width=width, height=height,
@@ -244,36 +276,83 @@ def cluster_chart(
         color_title="Cluster" if color_title is None else color_title, point_shape=point_shape, point_size=point_size,
         filled=filled, opacity=opacity, show_legend=show_legend,
         legend_position=legend_position, legend_highlight=legend_highlight, show_labels=show_labels,
-        max_labels=max_labels,
+        max_labels=max_labels, ref_lines=lines, ref_bands=bands, notes=notes,
     )
 
-    # The new layers use the scales of the points layer (the first one): same axes, with their
-    # domain already fixed, and the same color per cluster
-    base = chart.layer[0]
+    # The new layers use the scales of the points layer (the first one after the bands and the
+    # lines): same axes, with their domain already fixed, and the same color per cluster
+    at = next(i for i, layer in enumerate(chart.layer) if layer.mark.type == "point")
+    base = chart.layer[at]
     x_enc, y_enc = base.encoding.x, base.encoding.y
     extra = []
     noise = points[points[cluster_col] == _NOISE] if color else points.iloc[:0]
     if len(noise):
         # The noise isn't a cluster: in gray (semantic), below, without a palette color or a legend
         # entry. The axis domains already include it (they were fixed with all the points).
-        chart.layer[0] = base.transform_filter(alt.datum[cluster_col] != _NOISE)
+        chart.layer[at] = base.transform_filter(alt.datum[cluster_col] != _NOISE)
         _drop_from_color_domain(chart, _NOISE)
-        chart.layer.insert(0, _noise_layer(noise, x, y, cluster_col, label, tooltip_fields,
-                                           x_enc, y_enc, point_shape, point_size, filled,
-                                           opacity, value_format))
-        base = chart.layer[1]
+        chart.layer.insert(at, _noise_layer(noise, x, y, cluster_col, label, tooltip_fields,
+                                            x_enc, y_enc, point_shape, point_size, filled,
+                                            opacity, value_format))
+        at += 1
+        base = chart.layer[at]
     if show_loadings and len(points):
         extra += _loading_layers(points[x], points[y], components, names,
                                  max_loadings, x_enc, y_enc)
     if show_centroids and color and len(points):
         legend = _legend_param(chart)
-        extra.append(_centroid_layer(points, x, y, cluster_col, order, x_enc, y_enc,
+        centers = _centers(points, x, y, cluster_col, order)
+        extra.append(_centroid_layer(centers, x, y, cluster_col, x_enc, y_enc,
                                      base.encoding.color, legend, centroid_size,
                                      value_format))
+        _notes_on_centroids(chart, notes, centers[[x, y]], points[[x, y]], x_enc, y_enc,
+                            centroid_size, clip=zoom or pan)
     # Below the point under the cursor (the layer that follows the points one), which goes on top
-    after = 2 if len(noise) else 1
-    chart.layer[after:after] = extra
+    chart.layer[at + 1:at + 1] = extra
     return chart
+
+
+def _with_series(item: RefLine | RefBand | Note, noise_label: Any) -> RefLine | RefBand | Note:
+    """The annotation with the name of its cluster in the chart (the label as text; the noise, in
+    gray)."""
+    if item.series is None:
+        return item
+    if item.series == _NOISE or (noise_label is not None and _same(item.series, noise_label)):
+        return replace(item, series=_NOISE, color=item.color or theme.NEUTRAL)
+    return replace(item, series=str(item.series))
+
+
+def _notes_on_centroids(
+    chart: alt.LayerChart, notes: list[Note], centers: pd.DataFrame, points: pd.DataFrame,
+    x_enc: alt.X, y_enc: alt.Y, size: int, clip: bool,
+) -> None:
+    """
+    Draws again the notes of scatter_chart (its last layers) if any of them is on a centroid: there,
+    without a ring and with the text after the cross.
+    """
+    near = (_NEAR * (points.max() - points.min())).to_numpy()
+    placed, rooms = [], []
+    for note in notes:
+        at = pd.to_numeric(pd.Series([note.x, note.y], dtype=object), errors="coerce").to_numpy()
+        on = bool((np.abs(centers.to_numpy() - at) <= near).all(axis=1).any())
+        placed.append(replace(note, marker=False) if on else note)
+        rooms.append(math.ceil(size ** 0.5 / 2) if on else 0)
+    if not any(rooms):
+        return
+    channels = {"x_channel": lambda field: _retarget(x_enc, field),
+                "y_channel": lambda field: _retarget(y_enc, field), "x_kind": "Q", "clip": clip,
+                "series_colors": {note.series: theme.scale_color(note.series) for note in notes
+                                  if note.series is not None}}
+    drawn = len(note_layers(notes, **channels))
+    chart.layer[len(chart.layer) - drawn:] = note_layers(placed, rooms=rooms, **channels)
+
+
+def _retarget(enc: alt.X | alt.Y, field: str) -> alt.X | alt.Y:
+    """Copy of an encoding of scatter_chart (axis and scale with their domain) on another
+    field."""
+    enc = enc.copy(deep=True)
+    enc.field = field
+    return enc
 
 
 def _drop_from_color_domain(chart: alt.LayerChart, value: str) -> None:
@@ -478,12 +557,21 @@ def _legend_param(chart: alt.LayerChart) -> str | None:
     return None
 
 
+def _centers(
+    points: pd.DataFrame, x: str, y: str, cluster_col: str, order: list[str],
+) -> pd.DataFrame:
+    """One row per cluster (without the noise): the mean of its points and how many it has."""
+    grouped = points[points[cluster_col] != _NOISE].groupby(cluster_col, sort=False)
+    centers = grouped[[x, y]].mean()
+    centers[_COUNT] = grouped.size()
+    return centers.reindex([c for c in order if c in centers.index]).reset_index()
+
+
 def _centroid_layer(
-    points: pd.DataFrame,
+    centers: pd.DataFrame,
     x: str,
     y: str,
     cluster_col: str,
-    order: list[str],
     x_enc: alt.X,
     y_enc: alt.Y,
     color_enc: alt.Color,
@@ -491,11 +579,7 @@ def _centroid_layer(
     size: int,
     value_format: str,
 ) -> alt.Chart:
-    """One cross per cluster (without the noise) at the mean of its points."""
-    grouped = points[points[cluster_col] != _NOISE].groupby(cluster_col, sort=False)
-    centers = grouped[[x, y]].mean()
-    centers[_COUNT] = grouped.size()
-    centers = centers.reindex([c for c in order if c in centers.index]).reset_index()
+    """One cross per cluster at its centroid (see _centers)."""
     # Dimmed like its points when the legend highlights another cluster
     opacity = ({"condition": {"param": legend, "value": 1}, "value": _DIM}
                if legend else alt.value(1))
@@ -557,11 +641,6 @@ def _loading_layers(
     table[_LEFT] = table[_TIP_X] < 0
     table["_gph_zero"] = 0.0
 
-    def axis(enc: alt.X | alt.Y, field: str) -> alt.X | alt.Y:
-        enc = enc.copy(deep=True)
-        enc.field = field
-        return enc
-
     tooltip = build_tooltip([
         alt.Tooltip(field=_FEATURE, type="nominal", title="Feature"),
         alt.Tooltip(field="PC1 loading", type="quantitative", format=_LOADING_FORMAT),
@@ -569,12 +648,12 @@ def _loading_layers(
     ], [])
     base = alt.Chart(table)
     arrows = base.mark_rule(color=theme.NEUTRAL, strokeWidth=1.5).encode(
-        x=axis(x_enc, "_gph_zero"), y=axis(y_enc, "_gph_zero"),
+        x=_retarget(x_enc, "_gph_zero"), y=_retarget(y_enc, "_gph_zero"),
         x2=alt.X2(field=_TIP_X), y2=alt.Y2(field=_TIP_Y), tooltip=tooltip,
     )
     heads = base.mark_point(shape="triangle-up", filled=True, size=_ARROW_SIZE,
                             color=theme.NEUTRAL, opacity=1).encode(
-        x=axis(x_enc, _TIP_X), y=axis(y_enc, _TIP_Y),
+        x=_retarget(x_enc, _TIP_X), y=_retarget(y_enc, _TIP_Y),
         angle=alt.Angle(field=_ANGLE, type="quantitative", scale=None), tooltip=tooltip,
     )
     layers = [arrows, heads]
@@ -584,7 +663,7 @@ def _loading_layers(
             base.transform_filter(side).mark_text(
                 align="right" if left else "left", baseline="middle", fontSize=11,
                 color=theme.NEUTRAL, dx=-3 if left else 3,
-            ).encode(x=axis(x_enc, _LABEL_X), y=axis(y_enc, _LABEL_Y),
+            ).encode(x=_retarget(x_enc, _LABEL_X), y=_retarget(y_enc, _LABEL_Y),
                      text=alt.Text(field=_FEATURE, type="nominal"), tooltip=tooltip)
         )
     return layers

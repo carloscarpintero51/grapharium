@@ -2,20 +2,33 @@
 Shared pieces of a classifier's curves by threshold (roc_curve_chart and
 precision_recall_chart): the model's inputs (labels and scores) turned into one binary curve per
 model or per class, and the drawing of two rates from 0 to 1 in a square chart with the legend
-next to it.
+next to it, with its annotations (reference lines, bands and notes).
 
 The functions receive `chart` (the name of the chart) to start the error messages with it.
 """
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 
 import altair as alt
 import numpy as np
 import pandas as pd
 
-from grapharium.core import format_value, value_axis
+from grapharium.core import (
+    Note,
+    RefBand,
+    RefLine,
+    as_list,
+    format_value,
+    note_layers,
+    ref_band_layers,
+    ref_line_layers,
+    value_axis,
+)
+from grapharium.core.annotations import NotePosition, text_width
 from grapharium.core.legend import LegendPosition, is_horizontal, legend_columns
+from grapharium.core.reference import REF_STATS, ref_line_text
 
 # Labels or scores: list, tuple, numpy array, or pandas Series, Index or DataFrame
 ArrayLike = Sequence | np.ndarray | pd.Series | pd.Index | pd.DataFrame
@@ -36,6 +49,14 @@ LEGEND_SHARE = 0.45  # maximum share of the width for the legend (narrow contain
 # Square)
 AXIS_LABELS = 40
 AXIS_TITLE = 22
+# Texts of the reference lines and bands
+_FONT_SIZE = 11
+_ROW = 14  # height (px) of each row of texts at the bottom of the chart
+_TEXT_GAP = 4  # px between a line (or the edge of a band) and its text
+_NEAR = 0.01  # a note this close to a marked threshold is on it: usually rounded
+_RATE_ERROR = 1e-9  # rounding error of a computed rate (1.0000000000000002)
+# Internal columns of the texts of the bands
+_AT, _TEXT = "_gph_band_at", "_gph_band_text"
 
 
 @dataclass
@@ -273,6 +294,7 @@ class Square:
             self.left = (f"max({axis_room}, "
                          f"(width + {axis_room} - {self.side} - {self.reserve}) / 2)")
             self.legend_x = f"{self.left} + {self.side} + {LEGEND_GAP}"
+        self.right = f"{self.left} + {self.side}"
 
     @classmethod
     def build(cls, legend_texts: list[str], legend_position: LegendPosition | None,
@@ -297,6 +319,23 @@ class Square:
             legendX=alt.expr(self.legend_x),
             legendY=0,
         )
+
+    def fit(self, layers: Sequence[alt.Chart]) -> None:
+        """
+        Takes the reference lines and bands among `layers` to the edges of the square: what has no
+        position in x (a horizontal line, the open side of a band, a text at the edge) goes from
+        0 to the width of the chart, which is wider.
+        """
+        edges = {0: alt.expr(self.left), "width": alt.expr(self.right)}
+        for layer in layers:
+            mark, encoding = layer.mark._kwds, layer.encoding._kwds
+            x, x2 = (encoding.get(key, alt.Undefined) for key in ("x", "x2"))
+            if mark["type"] in ("rect", "rule") and x is alt.Undefined:
+                encoding["x"], encoding["x2"] = alt.XValue(edges[0]), alt.X2Value(edges["width"])
+            elif isinstance(x2, alt.X2Value):
+                encoding["x2"] = alt.X2Value(edges[x2._kwds["value"]])
+            elif mark["type"] == "text" and x is alt.Undefined:
+                mark["x"] = edges[mark["x"]]
 
 
 def side_room(texts: list[str], position: LegendPosition | None, symbol: float) -> float:
@@ -361,3 +400,138 @@ def legend(
     else:  # Vega measures the legend and makes room for it: the general limit is enough
         kwargs.update(orient=position, labelLimit=LEGEND_LABEL_MAX)
     return alt.Legend(**kwargs)
+
+
+# ---------------------------------------------------------------- annotations
+
+
+def rate_annotations(
+    ref_lines: Sequence[RefLine | dict] | None,
+    ref_bands: Sequence[RefBand | dict] | None,
+    notes: Sequence[Note | dict] | None,
+    *,
+    x_channel: Callable[[str], alt.X],
+    y_channel: Callable[[str], alt.Y],
+    colors: dict[str, str | alt.ExprRef],
+    value_format: str,
+    height: int,
+    box: Square | None,
+    clip: bool,
+    rings: Sequence[tuple[float, float]],
+    ring_size: float,
+    beside: NotePosition,
+    chart: str,
+) -> tuple[list[alt.Chart], list[alt.Chart]]:
+    """
+    Layers of the annotations of a chart of two rates: (bands and lines, to put below the curves;
+    texts and notes, to put on top of them).
+
+    The texts go where there are no curves, which use the top of the chart: those of the vertical
+    lines and bands at the bottom, one row each, and those of the horizontal ones on the right,
+    above the line or the start of the band. A note goes to the right of its point, or on the side
+    `beside` if its text doesn't fit there.
+
+    colors : that of each curve, by its name. rings : points (x, y) where the chart draws a ring of
+        its own of `ring_size` px² (the best threshold): the notes there go without theirs.
+    """
+    lines, bands, notes = (
+        [item if item.series is None else replace(item, series=str(item.series))
+         for item in as_list(items, cls)]
+        for items, cls in ((ref_lines, RefLine), (ref_bands, RefBand), (notes, Note))
+    )
+    _check_rates(lines, bands, notes, chart)
+
+    channels = {"x_channel": x_channel, "y_channel": y_channel, "x_kind": "Q",
+                "series_colors": colors, "clip": clip}
+    rects, _ = ref_band_layers(bands, **channels)
+    rules, line_texts = ref_line_layers(
+        lines, values=pd.Series(dtype=float), value_format=value_format, x_format=value_format,
+        **channels,
+    )
+    texts = [_band_text(band, rect.mark.color, x_channel, y_channel, height, clip)
+             for band, rect in zip(bands, rects) if band.label]
+    row = int(any(band.axis == "x" and band.label for band in bands))
+    written = [line for line in lines if line.label or line.show_value]
+    for line, text in zip(written, line_texts):
+        if line.axis == "x":
+            at = float(line.value)
+            shown = ref_line_text(line, at, "Q", x_format=value_format)
+            left = at > 0.5 and not _fits(at, text_width(shown), height)
+            text.mark._kwds.update(
+                y="height", baseline="bottom", dy=-2 - row * _ROW,
+                align="right" if left else "left", dx=-_TEXT_GAP if left else _TEXT_GAP)
+            row += 1
+
+    placed, rooms = [], []
+    for note in notes:
+        width = note.distance + max(map(text_width, str(note.text).split("\n")))
+        on_ring = any(_near(note.x, x) and _near(note.y, y) for x, y in rings)
+        side = "right" if pd.isna(note.x) or _fits(float(note.x), width, height) else beside
+        placed.append(replace(note, position=note.position or side,
+                              marker=note.marker and not on_ring))
+        rooms.append(math.ceil(ring_size ** 0.5 / 2) if on_ring else 0)
+
+    below, above = rects + rules, texts + line_texts
+    if box is not None:
+        box.fit(below + above)
+    return below, above + note_layers(placed, rooms=rooms, **channels)
+
+
+def _check_rates(
+    lines: list[RefLine], bands: list[RefBand], notes: list[Note], chart: str,
+) -> None:
+    """The axes always go from 0 to 1: anything else is a mistake (90 instead of 0.9)."""
+    for line in lines:
+        if isinstance(line.value, str) and line.value in REF_STATS:
+            raise ValueError(f"{chart}: RefLine doesn't take statistics here (the points of a "
+                             f"curve are thresholds, not samples); got {line.value!r}.")
+    values = [("RefLine.value", line.value) for line in lines]
+    for band in bands:
+        values += [("RefBand.start", band.start), ("RefBand.end", band.end)]
+    for note in notes:
+        values += [("Note.x", note.x), ("Note.y", note.y)]
+    for name, value in values:
+        if pd.isna(value):  # the edge of the chart, or a note that isn't drawn
+            continue
+        number = pd.to_numeric(value, errors="coerce")
+        if not -_RATE_ERROR <= number <= 1 + _RATE_ERROR:  # with NaN (not a number), too
+            raise ValueError(f"{chart}: {name} must be a rate from 0 to 1; got {value!r}.")
+
+
+def _fits(at: float, width: float, height: int) -> bool:
+    """A text of `width` px that starts at the rate `at` of the x axis doesn't leave the chart,
+    whose width is its height (without the square, more)."""
+    return at * height + _TEXT_GAP + width <= height
+
+
+def _near(a: float, b: float) -> bool:
+    number = pd.to_numeric(a, errors="coerce")
+    return pd.notna(number) and abs(number - b) <= _NEAR
+
+
+def _band_text(
+    band: RefBand, color: str | alt.ExprRef, x_channel: Callable[[str], alt.X],
+    y_channel: Callable[[str], alt.Y], height: int, clip: bool,
+) -> alt.Chart:
+    """Text of a band: at its bottom right if it is horizontal; at the bottom and next to its start
+    if it is vertical (next to its end if it doesn't fit)."""
+    start, end = band.start, band.end
+    if start is not None and end is not None:
+        start, end = sorted((float(start), float(end)))
+    if band.axis == "y":
+        at, edge, channel = start, {"y": "height"}, y_channel
+        place = {"x": "width", "align": "right", "dx": -_TEXT_GAP, "dy": -3}
+    else:
+        channel, place = x_channel, {"y": "height", "dy": -2}
+        if _fits(float(start or 0), text_width(band.label), height):
+            at, edge = start, {"x": 0}
+            place.update(align="left", dx=_TEXT_GAP)
+        else:
+            at, edge = end, {"x": "width"}
+            place.update(align="right", dx=-_TEXT_GAP)
+    if at is None:  # up to the edge of the chart
+        place.update(edge)
+    data = pd.DataFrame({_AT: [at], _TEXT: [band.label]})
+    return alt.Chart(data).mark_text(
+        color=color, fontSize=_FONT_SIZE, baseline="bottom", clip=clip, **place,
+    ).encode(text=alt.Text(f"{_TEXT}:N"), **({} if at is None else {band.axis: channel(_AT)}))

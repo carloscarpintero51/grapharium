@@ -75,6 +75,22 @@ with show_code():
         gph.roc_curve_chart(cancer_true, cancer_scores, show_best=True, height=380)
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "What the model has to meet: a minimum TPR (a line) and the FPR you accept (a band, with "
+    "`axis=\"x\"`). The note is the cutoff in use, just outside. All of them are rates from 0 to 1."
+)
+with show_code():
+    st.altair_chart(
+        gph.roc_curve_chart(
+            cancer_true, naive_bayes,
+            ref_lines=[gph.RefLine(0.8, label="Minimum TPR")],
+            ref_bands=[gph.RefBand(end=0.4, axis="x", label="Accepted FPR")],
+            notes=[gph.Note("Cutoff 0.5", x=0.42, y=0.854)],
+            height=380,
+        )
+    )
+
 st.subheader("Legend position")
 st.caption(
     "The legend on top, centered over the plot: in a narrow container the names are read "

@@ -171,3 +171,77 @@ def test_compiles_in_vega_lite():
     vlc = pytest.importorskip("vl_convert")
     for kwargs in ({}, {"show_loadings": True, "selection_name": "pick", "zoom": True}):
         assert vlc.vegalite_to_svg(gph.cluster_chart(DF, **kwargs).to_dict()).startswith("<svg")
+
+
+# ---------- Reference lines, bands and notes ----------
+
+TWO = DF[["income", "age"]]
+
+
+def _with_data(chart, column: str) -> list[tuple[dict, dict]]:
+    """(layer, its first row) of the layers whose data has `column`."""
+    spec = chart.to_dict()
+    found = []
+    for layer in _layers(spec):
+        rows = spec["datasets"][layer.get("data", spec.get("data"))["name"]]
+        if rows and column in rows[0]:
+            found.append((layer, rows[0]))
+    return found
+
+
+def test_annotations_keep_the_order_of_the_layers():
+    noisy = np.where(np.arange(90) % 10 == 0, -1, LABELS)
+    plain = gph.cluster_chart(TWO, noisy).to_dict()["layer"]
+    chart = gph.cluster_chart(
+        TWO, noisy, ref_bands=[gph.RefBand(1, 2, label="Range")], ref_lines=[gph.RefLine(3)],
+        notes=[gph.Note("n", 3, 3)], zoom=True)
+    layers = chart.to_dict()["layer"]
+    assert [layer["mark"]["type"] for layer in layers[:2]] == ["rect", "rule"]
+    assert [layer["mark"] | {"clip": None} for layer in layers[2:2 + len(plain)]] == [
+        layer["mark"] | {"clip": None} for layer in plain]
+    assert [layer["mark"]["type"] for layer in layers[2 + len(plain):]] == ["text", "point", "text"]
+
+
+def test_statistic_of_a_cluster_goes_through_its_centroid():
+    for series in (1, "1"):
+        (rule, row), = _with_data(gph.cluster_chart(
+            TWO, LABELS, ref_lines=[gph.RefLine("mean", axis="x", series=series)]), "_gph_ref")
+        assert row["_gph_ref"] == pytest.approx(TWO["income"][LABELS == 1].mean())
+        assert rule["mark"]["color"] == {"expr": "scale('color', \"1\")"}
+
+
+@pytest.mark.parametrize("series", [-1, "Noise"])
+def test_noise_annotations_are_gray(series):
+    noisy = np.where(np.arange(90) % 10 == 0, -1, LABELS)
+    chart = gph.cluster_chart(TWO, noisy, ref_bands=[gph.RefBand(1, 2, series=series)],
+                              ref_lines=[gph.RefLine("mean", series=series)],
+                              notes=[gph.Note("n", 3, 3, series=series)])
+    colors = {layer["mark"]["color"] for column in ("_gph_band_start", "_gph_ref", "_gph_note_x")
+              for layer, _ in _with_data(chart, column)}
+    assert colors == {theme.NEUTRAL}
+
+
+def test_note_on_a_centroid_goes_after_its_cross():
+    x, y = TWO[LABELS == 2].mean().round(1)
+    notes = [gph.Note("Here", x, y, distance=30, series=2), gph.Note("Other", 1, 1)]
+
+    def marks(**kwargs):
+        chart = gph.cluster_chart(TWO, LABELS, notes=notes, **kwargs)
+        return [(layer["mark"]["type"], layer["mark"].get("dy", layer["mark"].get("yOffset")))
+                for layer, _ in _with_data(chart, "_gph_note_x")]
+
+    assert marks() == [("rule", -9), ("text", -39), ("point", None), ("text", -10)]
+    assert marks(centroid_size=100)[:2] == [("rule", -5), ("text", -35)]
+    assert marks(show_centroids=False)[:3] == [("rule", -4), ("point", None), ("text", -30)]
+    layer, _ = _with_data(gph.cluster_chart(TWO, LABELS, notes=notes), "_gph_note_x")[0]
+    assert layer["mark"]["color"] == {"expr": "scale('color', \"2\")"}
+    assert layer["encoding"]["x"]["scale"]["domain"]  # the one fixed by scatter_chart
+
+
+def test_annotations_with_pca_and_without_data():
+    kwargs = {"ref_bands": [gph.RefBand(0, 1, axis="x", label="PC1")],
+              "ref_lines": [gph.RefLine(0), gph.RefLine("max", axis="x", label="Max")],
+              "notes": [gph.Note("n", 1, 1)]}
+    for df, labels in ((DF, "cluster"), (DF.iloc[:0], "cluster"), (DF.iloc[:1], None)):
+        chart = gph.cluster_chart(df, labels, show_loadings=True, **kwargs)
+        pytest.importorskip("vl_convert").vegalite_to_vega(chart.to_dict())

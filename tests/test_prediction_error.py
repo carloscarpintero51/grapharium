@@ -179,3 +179,57 @@ def test_input_not_modified():
 def test_errors(kwargs, message):
     with pytest.raises(ValueError, match=message):
         _spec(**kwargs)
+
+
+# ---------- Reference lines, bands and notes ----------
+
+def _domains(**kwargs) -> tuple[list, list]:
+    encoding = _points(_spec(**kwargs))["encoding"]
+    return encoding["x"]["scale"]["domain"], encoding["y"]["scale"]["domain"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ref_lines": [gph.RefLine(120)]},
+    {"ref_lines": [gph.RefLine(120, axis="x")]},
+    {"ref_bands": [gph.RefBand(100, 120)]},
+    {"notes": [gph.Note("n", 120, 50)]},
+])
+def test_annotations_count_for_both_axes(kwargs):
+    x, y = _domains(**kwargs)
+    assert x == y == [20, 120]
+
+
+def test_annotations_count_for_their_axis_in_residuals():
+    kwargs = {"ref_bands": [gph.RefBand(-60, 5)], "ref_lines": [gph.RefLine(100, axis="x")],
+              "notes": [gph.Note("n", None, 500)]}  # without a position: not drawn
+    x, y = _domains(kind="residuals", **kwargs)
+    assert x[1] == 100 and y[0] == -60 and y[1] < 100
+
+
+def test_reference_line_goes_above_the_bands():
+    spec = _spec(ref_bands=[gph.RefBand(40, 50, label="a"), gph.RefBand(1, 2)],
+                 ref_lines=[gph.RefLine(45)])
+    assert [layer["mark"]["type"] for layer in spec["layer"][:5]] == [
+        "rect", "rect", "line", "rule", "point"]
+    assert spec["layer"][2] == _reference(spec)
+
+
+@pytest.mark.parametrize("line, expected", [
+    (gph.RefLine("mean", axis="x", series="B"), (Y_PRED + 3).mean()),
+    (gph.RefLine("max"), Y_TRUE.max()),
+    (gph.RefLine("mean", axis="x"), (Y_PRED + 1.5).mean()),
+])
+def test_statistics_use_all_the_samples(line, expected):
+    for subsample in (20, None):
+        spec = _spec(y_pred={"A": Y_PRED, "B": Y_PRED + 3}, subsample=subsample, ref_lines=[line])
+        value, = (rows[0]["_gph_ref"] for rows in spec["datasets"].values()
+                  if "_gph_ref" in rows[0])
+        assert value == pytest.approx(expected)
+
+
+def test_statistics_of_an_unknown_model_or_without_data():
+    with pytest.raises(ValueError, match="nope"):
+        _spec(subsample=20, ref_lines=[gph.RefLine("mean", series="nope")])
+    vlc = pytest.importorskip("vl_convert")
+    vlc.vegalite_to_vega(_spec([], [], ref_lines=[gph.RefLine("mean")],
+                               ref_bands=[gph.RefBand(0, 1)], notes=[gph.Note("n", 1, 1)]))

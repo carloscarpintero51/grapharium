@@ -82,6 +82,22 @@ with show_code():
         )
     )
 
+st.subheader("Reference lines, bands and notes")
+st.caption(
+    "A line at a precision, a band over the recall you need (`axis=\"x\"`) and a note on the "
+    "cutoff in use: it finds 3 in 4 malignant tumors, but only 1 in 4 alarms is right."
+)
+with show_code():
+    st.altair_chart(
+        gph.precision_recall_chart(
+            rare_true, naive_bayes,
+            ref_lines=[gph.RefLine(0.5, label="Half of the alarms are right")],
+            ref_bands=[gph.RefBand(start=0.7, axis="x", label="Recall needed")],
+            notes=[gph.Note("Cutoff 0.1", x=0.738, y=0.24)],
+            height=380,
+        )
+    )
+
 st.subheader("ROC vs precision-recall")
 st.caption(
     "The same three models on their ROC curve: all look decent and the logistic "

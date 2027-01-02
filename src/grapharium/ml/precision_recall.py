@@ -14,9 +14,10 @@ decision_function, of one or several models or multiclass) and shares with it th
 inputs, the square chart and the legend (ml._binary). The curve is computed with numpy, without
 scikit-learn, and matches sklearn.metrics.precision_recall_curve.
 
-Layers, from bottom to top: constant F1 curves (optional), chance line, fill below each curve,
-curves (they carry the legend and the zoom/pan), marker of the best threshold, threshold points
-(they carry the hover, the click and the tooltip) and the point under the cursor or selected.
+Layers, from bottom to top: reference bands and lines, constant F1 curves (optional), chance line,
+fill below each curve, curves (they carry the legend and the zoom/pan), marker of the best
+threshold, texts of the bands and lines and notes, threshold points (they carry the hover, the click
+and the tooltip) and the point under the cursor or selected.
 """
 
 from collections.abc import Mapping, Sequence
@@ -27,6 +28,9 @@ import pandas as pd
 
 from grapharium.core import (
     ChartWidth,
+    Note,
+    RefBand,
+    RefLine,
     ValueFormat,
     add_params,
     click_selection,
@@ -52,6 +56,7 @@ from grapharium.ml._binary import (
     parse_curves,
     position,
     ranked,
+    rate_annotations,
     thresholds_columns,
 )
 
@@ -121,6 +126,9 @@ def precision_recall_chart(
     show_legend: bool = True,
     legend_position: LegendPosition = "right",
     legend_highlight: bool = True,
+    ref_lines: Sequence[RefLine | dict] | None = None,
+    ref_bands: Sequence[RefBand | dict] | None = None,
+    notes: Sequence[Note | dict] | None = None,
 ) -> alt.LayerChart:
     """
     Precision-recall curve of a classifier: for each threshold of the score, the recall (x: TP /
@@ -230,6 +238,20 @@ def precision_recall_chart(
         another one highlights only that one, and a second click on the same one releases it
         (shift+click for several). A click on an empty space (next to the legend) or inside the
         data area clears the selection. Only with several curves.
+    ref_lines : reference lines (list of core.RefLine or dicts with its fields), at a rate from 0
+        to 1: horizontal at a precision or vertical (axis="x") at a recall (the lowest ones you
+        accept). No statistics: the points of a curve are thresholds, not samples. See
+        core.RefLine.
+    ref_bands : shaded ranges below the curves (list of core.RefBand or dicts with its fields), of
+        precision (axis="y", the default) or of recall (axis="x"), from 0 to 1, e.g. the region
+        that meets a requirement. See core.RefBand.
+    notes : short texts anchored to a point (list of core.Note or dicts with its fields), with the
+        recall in `x` and the precision in `y`, e.g. the cutoff in use. Without `position`, the
+        text goes to the right of the point or, if it doesn't fit, to its left. On the threshold
+        marked by show_best it has no ring of its own. See core.Note.
+
+    The texts of the lines and bands go at the bottom and on the right, where there are no curves.
+    `series` is the name of a curve (the model or the class) and only gives its color.
 
     A curve without positives (e.g. a class without samples) has no recall: it isn't drawn and its
     AP is "n/a". No tooltip_fields: the input is arrays, not a DataFrame with more columns.
@@ -253,9 +275,22 @@ def precision_recall_chart(
     box = (Square.build(legend_order, legend_position if with_legend else None,
                         show_value_axis, y_title)
            if square else None)
-    x_enc = position("x", _RECALL, x_title, axis_format, show_value_axis, show_grid, box)
-    y_enc = position("y", _PRECISION, y_title, axis_format, show_value_axis, show_grid,
-                     box)
+
+    def x_channel(field: str) -> alt.X:
+        return position("x", field, x_title, axis_format, show_value_axis, show_grid, box)
+
+    def y_channel(field: str) -> alt.Y:
+        return position("y", field, y_title, axis_format, show_value_axis, show_grid, box)
+
+    x_enc, y_enc = x_channel(_RECALL), y_channel(_PRECISION)
+    best = data.loc[data[_BEST].astype(bool), [_RECALL, _PRECISION]]
+    below, above = rate_annotations(
+        ref_lines, ref_bands, notes, x_channel=x_channel, y_channel=y_channel,
+        colors={n: theme.scale_color(legend_labels[n]) for n in names},
+        value_format=value_format, height=height, box=box, clip=clip,
+        rings=list(best.itertuples(index=False, name=None)) if show_best else [],
+        ring_size=_BEST_SIZE, beside="left", chart=_NAME,
+    )
 
     hover = hover_selection(_ROW)  # nearest: the threshold closest to the cursor
     click = click_selection(selection_name, [_CURVE, _THRESHOLD], nearest=True)
@@ -280,9 +315,9 @@ def precision_recall_chart(
 
     interpolate = "step-before" if step else "linear"
     order = alt.Order(f"{_STEP}:Q")  # the line joins the points in threshold order
-    layers = []
+    layers = below
 
-    # 1. Constant F1 curves, below everything, with their value at the top, where they start
+    # 1. Constant F1 curves, below the others, with their value at the top, where they start
     #    (at the end, at recall 1, it would collide with the end of the curves)
     if show_iso_f1:
         iso, iso_labels = _iso_f1()
@@ -348,7 +383,10 @@ def precision_recall_chart(
             .encode(x=x_enc, y=y_enc, color=color, opacity=opacity())
         )
 
-    # 6. Threshold points: they carry the hover, the click and the tooltip (nearest: the voronoi
+    # 6. Texts of the reference lines and bands, and the notes
+    layers += above
+
+    # 7. Threshold points: they carry the hover, the click and the tooltip (nearest: the voronoi
     #    copies them). Invisible unless show_points.
     tooltip = _tooltip(kind, x_title, y_title, value_format)
     points = alt.Chart(data).mark_point(filled=True, size=30, clip=clip).encode(
@@ -357,7 +395,7 @@ def precision_recall_chart(
     )
     layers.append(add_params(points, hover, click))
 
-    # 7. The point under the cursor (and those picked with a click), on top of everything
+    # 8. The point under the cursor (and those picked with a click), on top of everything
     focus = [{"param": hover.name, "empty": False}]
     if click is not None:
         focus.append({"param": click.name, "empty": False})

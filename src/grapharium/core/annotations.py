@@ -83,7 +83,7 @@ class Note:
         a date and `y` the name of a task. A note without one of them (None or NaN) isn't drawn.
     position : side of the point where the text goes: "top", "bottom", "left" or "right". None =
         "top"; in the bar charts and gantt_chart, beyond the end of the bar (e.g. "right" in
-        horizontal ones).
+        horizontal ones), and in roc_curve_chart and precision_recall_chart, "right" if it fits.
     distance : px between the point and the text. From 20 px, a thin line joins them: useful to
         take the text out of a crowded area.
     marker : draws a ring around the point.
